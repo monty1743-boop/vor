@@ -9,8 +9,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     STRATA_DATA_DIR=/data \
     HOME=/home/vor
 
+# Playwright's driver is a Node binary that needs libatomic before
+# `playwright install --with-deps` can start and install Chromium.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates \
+    && apt-get install -y --no-install-recommends ca-certificates libatomic1 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
