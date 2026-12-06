@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Strata — historical search</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect fill='%2312100e' width='32' height='32'/%3E%3Cpath stroke='%23e2a65a' stroke-width='2' d='M6 10h20M8 16h16M11 22h10'/%3E%3C/svg%3E">
+  <script>
+    tailwind = window.tailwind || {};
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            ink: "#12100e",
+            cream: "#f3ecdf",
+            brass: "#e2a65a",
+            moss: "#b7c9a1"
+          },
+          fontFamily: {
+            sans: ["Outfit", "sans-serif"],
+            display: ["Fraunces", "serif"],
+            mono: ["IBM Plex Mono", "monospace"]
+          }
+        }
+      }
+    };
+  </script>
+  <script src="/static/vendor/tailwind.js"></script>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body x-data="strata()" x-init="init()">
+  <header class="topbar">
+    <div class="brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M4 9h24M7 16h18M11 23h10" fill="none" stroke="#e2a65a" stroke-width="2" stroke-linecap="round"/>
+      </svg>
+      <div>
+        <div class="word">Strata</div>
+        <p class="tag">Historical search, kept on this machine.</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <p class="viewer" x-show="viewer">
+        <template x-if="viewer && viewer.simulated">
+          <span>Simulated viewer · <strong x-text="viewer.label"></strong></span>
+        </template>
+        <template x-if="viewer && !viewer.simulated">
+          <span>Signed in · <strong x-text="viewer.label"></strong></span>
+        </template>
+      </p>
+      <button type="button" class="btn small" @click="loadSample()" :disabled="seeding">Load Graywick sample</button>
+      <button type="button" class="btn small" @click="login()" :disabled="loginBusy || !auth.login_available" x-text="loginBusy ? 'Waiting for X…' : 'Sign in to X'"></button>
+    </div>
+  </header>
+
+  <div class="pane-switch">
+    <button type="button" class="btn small" :class="{ 'is-on': pane === 'query' }" @click="pane = 'query'">Query</button>
+    <button type="button" class="btn small" :class="{ 'is-on': pane === 'results' }" @click="pane = 'results'">Results</button>
+  </div>
+
+  <div class="shell" :class="pane === 'query' ? 'show-query' : 'show-results'">
+    <form class="builder" autocomplete="off" @submit.prevent="runSearch()">
+      <p class="section-label">Words</p>
+      <div class="stack">
+        <label>All of these
+          <input class="field" x-model="form.keywords_all" @input="touchField()" placeholder="Sable flood">
+        </label>
+        <label>Any of these
+          <input class="field" x-model="form.keywords_any" @input="touchField()" placeholder="sandbag, levee, gauge">
+        </label>
+        <label>Exact phrase
+          <input class="field" x-model="form.exact_phrase" @input="touchField()" placeholder="flood stage">
+        </label>
+        <label>Exclude words
+          <input class="field" x-model="form.exclude" @input="touchField()" placeholder="giveaway, spam">
+        </label>
+      </div>
+
+      <p class="section-label">Window</p>
+      <div class="grid-2">
+        <label>Start
+          <input class="field" type="date" x-model="form.date_start" @change="touchField()">
+        </label>
+        <label>End
+          <input class="field" type="date" x-model="form.date_end" @change="touchField()">
+        </label>
+      </div>
+      <label class="chunk-field">Chunk
+        <select class="field" x-model="form.chunk_size" @change="touchField()">
+          <option value="daily">Daily</option>
+          <option value="weekly">Weekly</option>
+          <option value="monthly">Monthly</option>
+        </select>
+      </label>
+      <p class="hint">Dates are UTC, the same clock X uses for since: and until:. Each window is one Latest search, so a long range does not die at the scroll limit.</p>
+
+      <p class="section-label">Place</p>
+      <div class="grid-3">
+        <label>Latitude
+          <input class="field" x-model="form.latitude" @input="touchField()" placeholder="41.8781" inputmode="decimal">
+        </label>
+        <label>Longitude
+          <input class="field" x-model="form.longitude" @input="touchField()" placeholder="-87.6298" inputmode="decimal">
+        </label>
+        <label>Radius
+          <input class="field" x-model="form.radius" @input="touchField()" placeholder="10" inputmode="decimal">
+        </label>
+      </div>
+      <label class="label" style="margin-top:0.45rem">Unit
+        <select class="field" x-model="form.radius_unit" @change="touchField()">
+          <option value="mi">miles</option>
+          <option value="km">kilometers</option>
+        </select>
+      </label>
+      <p class="hint">X's geocode operator is unreliable. Pair coordinates with a place name in the keywords.</p>
+
+      <p class="section-label">Accounts</p>
+      <div class="stack">
+        <label>From handles
+          <input class="field" x-model="form.from_handles" @input="touchField()" placeholder="councilor_pell, mara_lin">
+        </label>
+        <label>To handles
+          <input class="field" x-model="form.to_handles" @input="touchField()" placeholder="graywick_em">
+        </label>
+        <label>Mentioning
+          <input class="field" x-model="form.mention_handles" @input="touchField()" placeholder="sablegauge">
+        </label>
+      </div>
+
+      <p class="section-label">Filters</p>
+      <div class="checks">
+        <label class="check"><input type="checkbox" x-model="form.exclude_retweets" @change="touchField()"> Exclude reposts <span class="hint">(-filter:nativeretweets). Quote posts can still appear.</span></label>
+        <label class="check"><input type="checkbox" x-model="form.replies_only" @change="touchField()"> Replies only</label>
+        <label class="check"><input type="checkbox" x-model="form.has_media" @change="touchField()"> Has media</label>
+        <label class="check"><input type="checkbox" x-model="form.include_links" @change="touchField()"> Include links</label>
+      </div>
+
+      <div class="preview-head" style="margin-top:1.1rem">
+        <p class="section-label" style="margin:0">Live query</p>
+        <button type="button" class="textbtn" @click="copyQuery()">Copy</button>
+      </div>
+      <textarea class="area" x-model="previewText" @input="onPreviewInput()" spellcheck="false" aria-label="Query preview"></textarea>
+      <p class="hint" x-show="useRaw">This edited query is what will run. <button type="button" class="textbtn" @click="resetPreview()">Reset to the fields</button></p>
+      <template x-if="showIssues">
+        <div>
+          <template x-for="item in preview.warnings" :key="item"><p class="issue warn" x-text="item"></p></template>
+          <template x-for="item in preview.errors" :key="item"><p class="issue bad" x-text="item"></p></template>
+        </div>
+      </template>
+      <p class="hint" x-show="preview.chunks.length" x-text="preview.chunks.length + ' ' + form.chunk_size + ' windows'"></p>
+      <ul class="chunks">
+        <template x-for="chunk in preview.chunks.slice(0, 8)" :key="chunk.since">
+          <li x-text="chunk.label"></li>
+        </template>
+      </ul>
+      <p class="hint" x-show="preview.chunks.length > 8" x-text="'+ ' + (preview.chunks.length - 8) + ' more windows'"></p>
+      <div style="margin-top:0.9rem">
+        <button class="btn primary" type="submit" :disabled="submitting || captureBusy()">Run this search</button>
+      </div>
+      <p class="hint" x-show="auth.login_reason" x-text="auth.login_reason"></p>
+    </form>
+
+    <section class="workspace">
+      <div class="workspace-inner">
+        <div class="banner" :class="bannerKind" x-show="banner" role="status">
+          <span x-text="banner"></span>
+          <button type="button" class="textbtn" @click="banner = ''">Dismiss</button>
+        </div>
+
+        <div class="jobbar" x-show="jobs.length">
+          <template x-for="item in jobs" :key="item.id">
+            <button type="button" class="chip" :class="{ 'is-on': item.id === activeId }" @click="selectJob(item.id)">
+              <b x-text="item.sample ? 'Graywick sample' : 'Search'"></b>
+              <span x-text="item.tweets_captured + ' tweets · ' + item.status"></span>
+            </button>
+          </template>
+        </div>
+
+        <template x-if="!activeId">
+          <div class="empty">
+            <h2>Build a window, then narrow what came back.</h2>
+            <ol>
+              <li>Describe the search. The query on the left is the exact string X will see.</li>
+              <li>Strata splits the dates into daily, weekly, or monthly windows and reads each Latest timeline.</li>
+              <li>Filter the capture locally, tag it, and pivot the handles into the public archives.</li>
+            </ol>
+            <button type="button" class="btn" @click="loadSample()">Open the Graywick sample</button>
+            <p class="hint">The sample is a fictional 2019 flood. It is not from X. Use it to learn the filters before you sign in.</p>
+          </div>
+        </template>
+
+        <template x-if="job">
+          <div>
+            <p class="sample-flag" x-show="job.sample">Sample corpus. Graywick and everyone in it are fictional. Nothing here was captured from X.</p>
+            <p class="status-line" :class="{ running: job.status === 'running' }">
+              <span class="dot" x-show="job.status === 'running' || job.status === 'paused'"></span>
+              <span x-text="job.current_label || job.status"></span>
+              <span x-show="job.chunks_total"> · <span x-text="job.chunks_done"></span>/<span x-text="job.chunks_total"></span> windows · <span x-text="job.tweets_captured"></span> tweets</span>
+            </p>
+            <div class="progress" x-show="job.chunks_total"><span :style="'width:' + pct() + '%'"></span></div>
+            <p class="issue bad" x-show="job.error" x-text="job.error"></p>
+            <p class="area" style="min-height:0; margin-top:0.6rem" x-text="job.query_text"></p>
+            <div class="row-actions" style="margin-top:0.6rem">
+              <button type="button" class="btn small" @click="loadQuery()">Edit this query</button>
+              <button type="button" class="btn small" x-show="job.status === 'running'" @click="pause()">Pause</button>
+              <button type="button" class="btn small" x-show="job.status === 'paused'" @click="resume()">Resume</button>
+              <button type="button" class="btn small" x-show="job.status === 'running' || job.status === 'paused'" @click="stop()">Stop</button>
+              <button type="button" class="btn small danger" @click="confirmDelete = !confirmDelete" x-text="confirmDelete ? 'Confirm delete' : 'Delete'"></button>
+              <button type="button" class="btn small danger" x-show="confirmDelete" @click="remove()">Delete this capture</button>
+            </div>
+
+            <div class="tabs" role="tablist">
+              <button type="button" class="btn small" :class="{ 'is-on': tab === 'corpus' }" @click="showTab('corpus')">Corpus</button>
+              <button type="button" class="btn small" :class="{ 'is-on': tab === 'archive' }" @click="showTab('archive')">Archives</button>
+            </div>
+
+            <div x-show="tab === 'corpus'">
+              <div class="filters">
+                <div class="searchline">
+                  <label class="sr">Search within results
+                    <input class="field" x-model="filters.q" @input="scheduleFilter()" placeholder="Search tweet text, handle, bio, or location" aria-label="Search within results">
+                  </label>
+                  <label class="check"><input type="checkbox" x-model="filters.regex" @change="applyFilters()"> Regex</label>
+                </div>
+                <div class="grid-3">
+                  <label>Handle
+                    <input class="field" x-model="filters.handle" @input="scheduleFilter()" placeholder="sablegauge">
+                  </label>
+                  <label>Bio contains
+                    <input class="field" x-model="filters.bio_q" @input="scheduleFilter()" placeholder="gauge">
+                  </label>
+                  <label>Location contains
+                    <input class="field" x-model="filters.location_q" @input="scheduleFilter()" placeholder="North Levee">
+                  </label>
+                </div>
+                <div x-show="spanDays > 0">
+                  <div class="filter-head">
+                    <span class="label">Date cut · UTC</span>
+                    <span class="hint" x-text="dayString(startDay) + ' → ' + dayString(endDay)"></span>
+                  </div>
+                  <div class="slider">
+                    <div class="track"></div>
+                    <div class="fill" :style="fillStyle()"></div>
+                    <input type="range" min="0" :max="spanDays" x-model.number="startDay" @input="onSlider()" aria-label="Cut start">
+                    <input type="range" min="0" :max="spanDays" x-model.number="endDay" @input="onSlider()" aria-label="Cut end">
+                  </div>
+                </div>
+                <div class="grid-3">
+                  <label>Min replies
+                    <input class="field" inputmode="numeric" x-model="filters.min_replies" @input="scheduleFilter()">
+                  </label>
+                  <label>Min likes
+                    <input class="field" inputmode="numeric" x-model="filters.min_likes" @input="scheduleFilter()">
+                  </label>
+                  <label>Min score
+                    <input class="field" inputmode="decimal" x-model="filters.min_llm_score" @input="scheduleFilter()" placeholder="0–5">
+                  </label>
+                </div>
+                <div class="filter-head">
+                  <label>Sort
+                    <select class="field" x-model="filters.sort" @change="applyFilters()">
+                      <option value="newest">Newest</option>
+                      <option value="oldest">Oldest</option>
+                      <option value="replies">Most replies</option>
+                      <option value="likes">Most likes</option>
+                      <option value="llm">Score</option>
+                    </select>
+                  </label>
+                  <button type="button" class="textbtn" @click="clearFilters()">Clear filters</button>
+                </div>
+                <div class="row-actions">
+                  <button type="button" class="btn small" @click="exportFile('csv')">CSV</button>
+                  <button type="button" class="btn small" @click="exportFile('jsonl')">JSONL</button>
+                  <button type="button" class="btn small" @click="exportFile('handles')">handles.txt</button>
+                </div>
+              </div>
+
+              <div class="llm">
+                <h2>Score this cut</h2>
+                <p class="hint">The prompt runs on the tweets on screen, at most 30. Text is sent only to Ollama on this machine. If Ollama is offline and the box below is checked, a word-overlap score is stored instead and labeled as such.</p>
+                <p class="hint" x-text="ollama.ok ? 'Ollama is reachable on this machine.' : 'Ollama is not running on this machine.'"></p>
+                <textarea class="area" x-model="llmPrompt" aria-label="Scoring prompt"></textarea>
+                <div class="grid-2" style="margin-top:0.45rem">
+                  <label>Model
+                    <input class="field" x-model="llmModel" placeholder="llama3.2">
+                  </label>
+                  <label class="check" style="align-self:end"><input type="checkbox" x-model="lexicalFallback"> Use word overlap if Ollama is offline</label>
+                </div>
+                <div style="margin-top:0.55rem">
+                  <button type="button" class="btn" @click="startLlm()" :disabled="llm && llm.status === 'running'">Score shown tweets</button>
+                  <span class="hint" x-show="llm && llm.status" x-text="llmLabel()"></span>
+                </div>
+              </div>
+
+              <p class="count" x-show="!loadingResults" x-text="total + ' in this cut'"></p>
+              <div class="thread-banner" x-show="filters.conversation_id">
+                <span x-text="'Thread ' + filters.conversation_id + ' · every captured reply'"></span>
+                <button type="button" class="textbtn" @click="clearThread()">Back to the cut</button>
+              </div>
+              <template x-if="loadingResults">
+                <div aria-hidden="true">
+                  <div class="skeleton"></div>
+                  <div class="skeleton"></div>
+                  <div class="skeleton"></div>
+                </div>
+              </template>
+              <template x-if="!loadingResults && results.length === 0">
+                <p class="hint">Nothing in this cut. Widen the dates or clear a filter.</p>
+              </template>
+              <template x-for="tweet in results" :key="tweet.tweet_id">
+                <article class="tweet">
+                  <div class="tweet-top">
+                    <div>
+                      <button type="button" class="handle" @click="filterHandle(tweet.user_handle)" x-text="'@' + tweet.user_handle"></button>
+                      <span class="name" x-text="tweet.user_name"></span>
+                    </div>
+                    <time class="when" :datetime="tweet.created_at" x-text="formatCT(tweet.created_at)"></time>
+                  </div>
+                  <p class="body" x-text="tweet.text"></p>
+                  <div class="meta">
+                    <span x-text="tweet.reply_count + ' replies'"></span>
+                    <span x-text="tweet.like_count + ' likes'"></span>
+                    <span x-show="tweet.has_media">media</span>
+                    <button type="button" class="textbtn" x-show="(threads[tweet.conversation_id] || 0) > 1" @click="openThread(tweet.conversation_id)" x-text="'Thread · ' + threads[tweet.conversation_id]"></button>
+                    <a x-show="safeUrl(tweet.status_url)" :href="safeUrl(tweet.status_url)" target="_blank" rel="noreferrer">On X</a>
+                    <a x-show="safeUrl(tweet.wayback_url)" :href="safeUrl(tweet.wayback_url)" target="_blank" rel="noreferrer">Wayback</a>
+                    <button type="button" class="textbtn" @click="openRaw(tweet)">Metadata</button>
+                  </div>
+                  <button type="button" class="where" x-show="tweet.user_location" @click="filterLocation(tweet.user_location)" x-text="tweet.user_location"></button>
+                  <p class="bio" x-show="tweet.user_bio" x-text="tweet.user_bio"></p>
+                  <p class="score" x-show="tweet.llm_score !== null && tweet.llm_score !== undefined" x-text="scoreLabel(tweet)"></p>
+                  <div class="tags" x-show="tweet.llm_tags && tweet.llm_tags.length">
+                    <template x-for="tag in tweet.llm_tags" :key="tag"><span x-text="tag"></span></template>
+                  </div>
+                  <pre class="raw" x-show="rawOpen === tweet.tweet_id" x-text="rawText"></pre>
+                </article>
+              </template>
+              <button type="button" class="btn" style="margin-top:0.8rem" x-show="results.length && results.length < total" @click="loadMore()">Load more</button>
+            </div>
+
+            <div x-show="tab === 'archive'" class="block">
+              <h2>Off-platform pivot</h2>
+              <p class="hint">Sweeps use the handles in this box, capped at 12, and the dates of this cut. Requests go to the Wayback Machine and Common Crawl’s public index. Crawl payloads are not downloaded. Keyword scan fetches at most five archived pages and looks for your words in the text.</p>
+              <label>Handles
+                <textarea class="area" x-model="handleDraft" @input="onHandleDraft()" aria-label="Handles to sweep"></textarea>
+              </label>
+              <p class="hint" x-show="handleCount > 12" x-text="handleCount + ' handles are in this cut. The sweep keeps the first 12 in the box.'"></p>
+              <label>Keywords to find in archived HTML
+                <input class="field" x-model="pivotKeywords" placeholder="sandbag, levee">
+              </label>
+              <label class="check" style="margin:0.5rem 0"><input type="checkbox" x-model="scanHtml"> Scan archived HTML for those keywords</label>
+              <div class="row-actions">
+                <button type="button" class="btn" @click="startSweep('wayback')">Sweep Wayback</button>
+                <button type="button" class="btn" @click="startSweep('commoncrawl')">Check Common Crawl</button>
+              </div>
+              <template x-for="run in pivotRuns" :key="run.source">
+                <p class="status-line" x-text="run.source + ' · ' + run.status + (run.message ? ' · ' + run.message : '') + ' · ' + run.done + '/' + run.total"></p>
+              </template>
+              <template x-for="(hit, index) in hits" :key="hit.source + hit.original_url + index">
+                <article class="hit">
+                  <div class="hit-top">
+                    <strong x-text="hit.source + ' · @' + hit.handle"></strong>
+                    <span class="when" x-text="hit.timestamp"></span>
+                  </div>
+                  <a x-show="safeUrl(hit.archive_url)" :href="safeUrl(hit.archive_url)" target="_blank" rel="noreferrer">Open snapshot</a>
+                  <p x-show="hit.matched_keywords" x-text="'Matched: ' + hit.matched_keywords"></p>
+                  <p class="snippet" x-show="hit.snippet" x-text="hit.snippet"></p>
+                </article>
+              </template>
+              <p class="hint" x-show="tab === 'archive' && hits.length === 0">No archive hits for this sweep yet.</p>
+
+              <h2 style="margin-top:1.4rem">External search links</h2>
+              <p class="hint">Opens Google, Bing, or Yandex with site:twitter.com, the handles, and the dates. Strata does not send the tweets anywhere to build these links.</p>
+              <div class="dorks">
+                <template x-for="link in dorks" :key="link.engine + link.label">
+                  <a class="dork" :href="safeUrl(link.url)" target="_blank" rel="noreferrer">
+                    <span x-text="link.engine + ' · ' + link.label"></span>
+                    <span>Open</span>
+                  </a>
+                </template>
+              </div>
+            </div>
+          </div>
+        </template>
+      </div>
+    </section>
+  </div>
+
+  <script src="/static/app.js"></script>
+  <script defer src="/static/vendor/alpine.min.js"></script>
+</body>
+</html>

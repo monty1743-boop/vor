@@ -1,0 +1,83 @@
+def test_viewer_is_simulated_and_hides_secrets(client):
+    response = client.get("/api/me")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["simulated"] is True
+    assert body["name"] == "Dev Viewer"
+    assert "token" not in body
+    assert "sub" not in body
+    assert "email" not in body
+    assert "claims" not in body
+
+
+def test_forged_identity_header_is_rejected(client):
+    response = client.get("/api/me", headers={"x-cursor-identity-v2": "not-a-token"})
+    assert response.status_code == 401
+
+
+def test_sample_corpus_filters_export_and_dorks(client):
+    seeded = client.post("/api/demo/seed")
+    assert seeded.status_code == 200
+    job = seeded.json()
+    assert job["sample"] is True
+    assert job["tweets_captured"] > 10
+    job_id = job["id"]
+
+    narrowed = client.get(f"/api/jobs/{job_id}/results", params={"q": "sandbag", "min_likes": 20})
+    assert narrowed.status_code == 200
+    payload = narrowed.json()
+    assert payload["total"] >= 1
+    assert all("sandbag" in tweet["text"].lower() for tweet in payload["tweets"])
+
+    exported = client.get(f"/api/jobs/{job_id}/export", params={"format": "handles", "q": "gauge"})
+    assert exported.status_code == 200
+    assert "sablegauge" in exported.text
+    assert "attachment;" in exported.headers["content-disposition"]
+
+    missing = client.get("/api/jobs/does-not-exist/results")
+    assert missing.status_code == 404
+
+    blocked = client.post("/api/jobs", json={"keywords_all": "river", "date_start": "2019-03-01", "date_end": "2019-03-08"})
+    assert blocked.status_code == 409
+
+    preview = client.post(
+        "/api/query/preview",
+        json={"keywords_all": "levee", "date_start": "2019-03-01", "date_end": "2019-03-14", "chunk_size": "weekly"},
+    )
+    assert preview.status_code == 200
+    body = preview.json()
+    assert "levee" in body["query"]
+    assert len(body["chunks"]) == 2
+
+    dorks = client.get(f"/api/jobs/{job_id}/dorks", params={"q": "sandbag"})
+    assert dorks.status_code == 200
+    assert dorks.json()["links"]
+    assert all(link["url"].startswith("https://") for link in dorks.json()["links"])
+
+
+def test_login_explains_when_no_window_can_open(client, monkeypatch):
+    from app.ingest_playwright import login_block_reason
+
+    monkeypatch.delenv("DISPLAY", raising=False)
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    monkeypatch.delenv("CURSOR_APP_ID", raising=False)
+    monkeypatch.delenv("VERCEL", raising=False)
+    reason = login_block_reason()
+    assert reason and "display" in reason.lower()
+    status = client.get("/api/auth/status")
+    assert status.status_code == 200
+    assert "signed_in" in status.json()
+
+
+def test_sweep_requires_handles_and_model_names_are_tight(client):
+    seeded = client.post("/api/demo/seed")
+    job_id = seeded.json()["id"]
+    empty = client.post(f"/api/jobs/{job_id}/pivot/wayback", json={"handles": " "})
+    assert empty.status_code == 400
+    bad_model = client.post(
+        f"/api/jobs/{job_id}/llm-filter",
+        json={"prompt": "score the flood", "model": "../etc", "tweet_ids": ["9001001"], "lexical_fallback": True},
+    )
+    assert bad_model.status_code == 400
+    huge = client.post("/api/query/preview", content=b'{"keywords_all":"' + b"a" * 80_000 + b'"}')
+    assert huge.status_code == 413

@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+x_session.json
+search_app.db
+search_app.db-*
+*.db-journal
+*.db-wal
+*.db-shm
+data/sessions/
+*.log
+.DS_Store
