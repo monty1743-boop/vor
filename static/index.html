@@ -4,20 +4,20 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
-  <title>Strata — historical search</title>
+  <title>Vor — historical search</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect fill='%2312100e' width='32' height='32'/%3E%3Cpath stroke='%23e2a65a' stroke-width='2' d='M6 10h20M8 16h16M11 22h10'/%3E%3C/svg%3E">
   <script src="/static/tailwind-config.js"></script>
   <script src="/static/vendor/tailwind.js"></script>
   <link rel="stylesheet" href="/static/styles.css">
 </head>
-<body x-data="strata()" x-init="init()">
+<body x-data="vor()" x-init="init()">
   <header class="topbar">
     <div class="brand">
       <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
         <path d="M4 9h24M7 16h18M11 23h10" fill="none" stroke="#e2a65a" stroke-width="2" stroke-linecap="round"/>
       </svg>
       <div>
-        <div class="word">Strata</div>
+        <div class="word">Vor</div>
         <p class="tag">Historical search, kept on this machine.</p>
       </div>
     </div>
@@ -155,7 +155,7 @@
             <h2>Build a window, then narrow what came back.</h2>
             <ol>
               <li>Describe the search. The query on the left is the exact string X will see.</li>
-              <li>Strata splits the dates into daily, weekly, or monthly windows and reads each Latest timeline.</li>
+              <li>Vor splits the dates into daily, weekly, or monthly windows and reads each Latest timeline.</li>
               <li>Filter the capture locally, tag it, and pivot the handles into the public archives.</li>
             </ol>
             <button type="button" class="btn" @click="loadSample()">Open the Graywick sample</button>
@@ -344,7 +344,7 @@
               <p class="hint" x-show="tab === 'archive' && hits.length === 0">No archive hits for this sweep yet.</p>
 
               <h2 style="margin-top:1.4rem">External search links</h2>
-              <p class="hint">Opens Google, Bing, or Yandex with site:twitter.com, the handles, and the dates. Strata does not send the tweets anywhere to build these links.</p>
+              <p class="hint">Opens Google, Bing, or Yandex with site:twitter.com, the handles, and the dates. Vor does not send the tweets anywhere to build these links.</p>
               <div class="dorks">
                 <template x-for="link in dorks" :key="link.engine + link.label">
                   <a class="dork" :href="safeUrl(link.url)" target="_blank" rel="noreferrer">

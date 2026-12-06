@@ -22,7 +22,7 @@ from app import db
 from app.query_builder import build, parse_config
 from app.settings import MAX_SCROLLS_PER_CHUNK, MAX_TWEETS_PER_CHUNK, SCROLL_DELAY_RANGE, hosted
 
-logger = logging.getLogger("strata.ingest")
+logger = logging.getLogger("vor.ingest")
 
 
 class SessionExpired(Exception):
@@ -66,7 +66,7 @@ def login_block_reason() -> str | None:
     if sys.platform.startswith("linux") and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
         return (
             "This machine has no display, so a sign-in window cannot open. "
-            "Use the sample corpus here, or run Strata on a computer with a screen."
+            "Use the sample corpus here, or run Vor on a computer with a screen."
         )
     return None
 

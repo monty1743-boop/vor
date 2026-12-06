@@ -75,7 +75,7 @@ function messageFrom(data, fallback) {
   return fallback;
 }
 
-function strata() {
+function vor() {
   return {
     auth: { signed_in: false, configured: false, saved_at: null },
     pane: "query",
@@ -189,7 +189,7 @@ function strata() {
 
     loadForm() {
       try {
-        const saved = sessionStorage.getItem("strata.form.v1");
+        const saved = sessionStorage.getItem("vor.form.v1");
         if (!saved) return defaultForm();
         return { ...defaultForm(), ...JSON.parse(saved) };
       } catch {
@@ -199,7 +199,7 @@ function strata() {
 
     saveForm() {
       try {
-        sessionStorage.setItem("strata.form.v1", JSON.stringify(this.form));
+        sessionStorage.setItem("vor.form.v1", JSON.stringify(this.form));
       } catch {
         /* private mode */
       }

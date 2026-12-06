@@ -1,6 +1,6 @@
-# Strata
+# Vor
 
-Strata is a self-hosted desk for historical X search. You describe a query, the app splits the dates into daily, weekly, or monthly windows, and a signed-in browser reads each Latest timeline into SQLite on this machine. From that capture you can search, cut dates, open a thread, score rows, export, and pivot the handles into public archives.
+Vor is a self-hosted desk for historical X search. The name is Vör, the Norse figure from whom nothing can be concealed. You describe a query, the app splits the dates into daily, weekly, or monthly windows, and a signed-in browser reads each Latest timeline into SQLite on this machine. From that capture you can search, cut dates, open a thread, score rows, export, and pivot the handles into public archives.
 
 There is no login screen. The desk is for the machine it runs on. Connections to X, Ollama, and later systems are entries in `systems.env`, filled in when you deploy.
 

@@ -1,7 +1,7 @@
 # Self-hosted only. The published port is loopback on the host.
 # Do not change 127.0.0.1 to 0.0.0.0 unless you mean for other machines to reach this desk.
 services:
-  strata:
+  vor:
     build: .
     init: true
     read_only: true
@@ -30,5 +30,5 @@ services:
       - ./data:/data
     tmpfs:
       - /tmp:rw,nosuid,nodev,size=256m
-      - /home/strata:rw,nosuid,nodev,uid=10001,gid=10001,mode=700,size=256m
+      - /home/vor:rw,nosuid,nodev,uid=10001,gid=10001,mode=700,size=256m
     restart: unless-stopped

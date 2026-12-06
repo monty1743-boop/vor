@@ -20,12 +20,12 @@ import httpx
 from app import db
 from app.settings import MAX_CC_INDEXES, MAX_CDX_ROWS, MAX_HTML_BYTES, MAX_HTML_SCANS
 
-logger = logging.getLogger("strata.pivot")
+logger = logging.getLogger("vor.pivot")
 
 _ARCHIVE_HOSTS = {"web.archive.org", "index.commoncrawl.org"}
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _STAMP = re.compile(r"^\d{8,14}$")
-_UA = "StrataHistoricalSearch/1.0 (personal historical research)"
+_UA = "VorHistoricalSearch/1.0 (personal historical research)"
 
 
 class UnsafeURL(Exception):

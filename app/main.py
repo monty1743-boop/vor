@@ -1,4 +1,4 @@
-"""Strata HTTP API and the single-page workspace."""
+"""Vor HTTP API and the single-page workspace."""
 
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ from app.settings import (
     valid_tweet_id,
 )
 
-logger = logging.getLogger("strata")
+logger = logging.getLogger("vor")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
 STATIC = ROOT / "static"
@@ -65,7 +65,7 @@ def _docs_url() -> str | None:
 
 
 app = FastAPI(
-    title="Strata",
+    title="Vor",
     version="1.0.0",
     docs_url=_docs_url(),
     redoc_url=None,
@@ -273,7 +273,7 @@ def sweep_dates(job: dict, payload: dict) -> tuple[str, str]:
 
 @app.get("/health")
 def health() -> dict:
-    return {"ok": True, "service": "strata"}
+    return {"ok": True, "service": "vor"}
 
 
 @app.get("/")
@@ -412,13 +412,13 @@ def export(job_id: str, request: Request, format: str = "csv") -> Response:
         names = db.matching_handles(owner, job_id, filters)
         body = ("\n".join(names) + ("\n" if names else "")).encode("utf-8")
         media = "text/plain; charset=utf-8"
-        filename = f"strata-{job_id}-handles.txt"
+        filename = f"vor-{job_id}-handles.txt"
     elif format == "jsonl":
         rows = db.query_tweets(owner, job_id, filters, export=True)["tweets"]
         lines = [json.dumps(row, ensure_ascii=False) for row in rows]
         body = ("\n".join(lines) + ("\n" if lines else "")).encode("utf-8")
         media = "application/x-ndjson; charset=utf-8"
-        filename = f"strata-{job_id}.jsonl"
+        filename = f"vor-{job_id}.jsonl"
     elif format == "csv":
         rows = db.query_tweets(owner, job_id, filters, export=True)["tweets"]
         fields = [
@@ -433,7 +433,7 @@ def export(job_id: str, request: Request, format: str = "csv") -> Response:
             writer.writerow(row)
         body = ("\ufeff" + buffer.getvalue()).encode("utf-8")
         media = "text/csv; charset=utf-8"
-        filename = f"strata-{job_id}.csv"
+        filename = f"vor-{job_id}.csv"
     else:
         raise HTTPException(status_code=400, detail="Export format must be csv, jsonl, or handles.")
     return Response(

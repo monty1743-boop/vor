@@ -1,4 +1,4 @@
-Strata bundles these third-party assets so the interface works offline:
+Vor bundles these third-party assets so the interface works offline:
 
 - Alpine.js 3.14.9, MIT License. https://alpinejs.dev
 - Tailwind CSS browser build 3.4.17, MIT License. https://tailwindcss.com

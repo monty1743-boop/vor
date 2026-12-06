@@ -7,7 +7,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
     STRATA_IN_DOCKER=1 \
     STRATA_DATA_DIR=/data \
-    HOME=/home/strata
+    HOME=/home/vor
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates \
@@ -19,14 +19,14 @@ COPY requirements.txt .
 RUN pip install -r requirements.txt \
     && playwright install --with-deps chromium \
     && rm -rf /var/lib/apt/lists/* \
-    && groupadd --gid 10001 strata \
-    && useradd --uid 10001 --gid 10001 --create-home --shell /usr/sbin/nologin strata \
+    && groupadd --gid 10001 vor \
+    && useradd --uid 10001 --gid 10001 --create-home --shell /usr/sbin/nologin vor \
     && mkdir -p /data \
-    && chown -R strata:strata /data /ms-playwright /home/strata
+    && chown -R vor:vor /data /ms-playwright /home/vor
 
-COPY --chown=strata:strata app ./app
-COPY --chown=strata:strata static ./static
-COPY --chown=strata:strata cursor ./cursor
+COPY --chown=vor:vor app ./app
+COPY --chown=vor:vor static ./static
+COPY --chown=vor:vor cursor ./cursor
 COPY docker/entrypoint.sh /entrypoint.sh
 RUN chmod 0755 /entrypoint.sh
 

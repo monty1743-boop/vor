@@ -1,15 +1,15 @@
 # Handoff for the local agent
 
-Strata is a self-hosted historical X search desk. Do not publish it to Cursor, Vercel, or any public host. There is no GUI login. The person who runs it configures outside systems in `systems.env` and injects credentials at deploy time.
+Vor is a self-hosted historical X search desk. The name is Vör. Do not publish it to Cursor, Vercel, or any public host. There is no GUI login. The person who runs it configures outside systems in `systems.env` and injects credentials at deploy time.
 
-GitHub account: `monty1743-boop`. The repository should be **private** and named `strata`.
+GitHub account: `monty1743-boop`. The repository should be **private** and named `vor`.
 
 ## If the GitHub repo is not created yet
 
 From this checkout, with `gh` logged in as `monty1743-boop`:
 
 ```bash
-gh repo create monty1743-boop/strata --private --source=. --remote=github --push --description "Self-hosted historical X search."
+gh repo create monty1743-boop/vor --private --source=. --remote=github --push --description "Self-hosted historical X search."
 ```
 
 Do not force-push. Do not add a public remote. The existing `origin` remote is the cloud-agent checkout, not the GitHub repo.
@@ -52,7 +52,7 @@ Never commit `data/`, `systems.env`, or `x_session.json`.
 - Keep the port on `127.0.0.1`.
 - Keep archive fetches on `web.archive.org` and `index.commoncrawl.org` only. Do not follow redirects off those hosts.
 - Keep Ollama on the allowlist in `app/settings.py`. A request cannot set the host. An empty `OLLAMA_HOST` means the model is not configured.
-- The process that serves traffic is user `strata` (uid 10001), with a read-only root filesystem. The entrypoint is root only to `chown` `/data`, then it drops privileges.
+- The process that serves traffic is user `vor` (uid 10001), with a read-only root filesystem. The entrypoint is root only to `chown` `/data`, then it drops privileges.
 - Inside the container, Chromium uses `--no-sandbox` because capabilities are dropped. Do not copy that flag into a host run.
 - Do not log `systems.env` or the session file.
 

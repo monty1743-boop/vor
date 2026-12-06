@@ -14,7 +14,7 @@ import httpx
 from app import db
 from app.settings import ollama_enabled, ollama_host
 
-logger = logging.getLogger("strata.llm")
+logger = logging.getLogger("vor.llm")
 
 _STOP = {
     "about", "after", "also", "and", "any", "are", "because", "been", "being",

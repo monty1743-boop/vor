@@ -1,1 +1,1 @@
-"""Strata: local historical search for X."""
+"""Vor: local historical search for X."""

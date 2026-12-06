@@ -16,7 +16,7 @@ import threading
 
 from app.settings import hosted, identity_bridge_script
 
-logger = logging.getLogger("strata.auth")
+logger = logging.getLogger("vor.auth")
 
 _LOCAL = {
     "verified": True,
