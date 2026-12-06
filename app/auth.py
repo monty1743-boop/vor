@@ -20,13 +20,15 @@ logger = logging.getLogger("strata.auth")
 
 _LOCAL = {
     "verified": True,
-    "simulated": True,
+    "simulated": False,
     "sub": "local",
     "kind": "person",
     "name": "Local operator",
     "stage": "production",
     "appVisibility": "private",
 }
+def local_operator() -> dict:
+    return dict(_LOCAL)
 
 
 class IdentityBridge:
@@ -119,15 +121,16 @@ def header_map(headers) -> dict[str, str]:
 
 
 def identify(headers: dict[str, str]) -> dict:
-    if bridge.available():
+    """Self-host is one local operator. A presented identity header must verify."""
+    if headers or hosted():
+        if not bridge.available():
+            return {"verified": False, "reason": "checker_unavailable"}
         try:
             return bridge.check(headers)
         except Exception:
             logger.exception("identity checker failed")
             return {"verified": False, "reason": "checker_unavailable"}
-    if hosted() or headers:
-        return {"verified": False, "reason": "checker_unavailable"}
-    return dict(_LOCAL)
+    return local_operator()
 
 
 def owner_key(identity: dict) -> str:

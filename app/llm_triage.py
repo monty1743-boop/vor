@@ -12,7 +12,7 @@ import re
 import httpx
 
 from app import db
-from app.settings import ollama_host
+from app.settings import ollama_enabled, ollama_host
 
 logger = logging.getLogger("strata.llm")
 
@@ -83,6 +83,8 @@ def parse_model_json(text: str) -> dict:
 
 
 async def ollama_ready() -> bool:
+    if not ollama_enabled():
+        return False
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(1.5)) as client:
             response = await client.get(ollama_host() + "/api/tags")

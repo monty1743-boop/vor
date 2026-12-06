@@ -1,13 +1,14 @@
-def test_viewer_is_simulated_and_hides_secrets(client):
+def test_viewer_is_the_local_operator_and_hides_secrets(client):
     response = client.get("/api/me")
     assert response.status_code == 200
     body = response.json()
-    assert body["simulated"] is True
-    assert body["name"] == "Dev Viewer"
+    assert body["simulated"] is False
+    assert body["name"] == "Local operator"
     assert "token" not in body
     assert "sub" not in body
     assert "email" not in body
     assert "claims" not in body
+    assert client.post("/api/auth/login").status_code == 404
 
 
 def test_forged_identity_header_is_rejected(client):
@@ -55,18 +56,23 @@ def test_sample_corpus_filters_export_and_dorks(client):
     assert all(link["url"].startswith("https://") for link in dorks.json()["links"])
 
 
-def test_login_explains_when_no_window_can_open(client, monkeypatch):
-    from app.ingest_playwright import login_block_reason
+def test_x_session_comes_from_the_env_path(tmp_path, monkeypatch):
+    monkeypatch.setenv("STRATA_DB", str(tmp_path / "s.db"))
+    monkeypatch.setenv("STRATA_DATA_DIR", str(tmp_path))
+    session = tmp_path / "injected.json"
+    session.write_text('{"cookies":[{"name":"auth_token","value":"secret"}]}', encoding="utf-8")
+    monkeypatch.setenv("STRATA_X_SESSION", str(session))
+    from fastapi.testclient import TestClient
+    from app.main import app
 
-    monkeypatch.delenv("DISPLAY", raising=False)
-    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
-    monkeypatch.delenv("CURSOR_APP_ID", raising=False)
-    monkeypatch.delenv("VERCEL", raising=False)
-    reason = login_block_reason()
-    assert reason and "display" in reason.lower()
-    status = client.get("/api/auth/status")
-    assert status.status_code == 200
-    assert "signed_in" in status.json()
+    with TestClient(app) as client:
+        status = client.get("/api/auth/status")
+        assert status.status_code == 200
+        body = status.json()
+        assert body["signed_in"] is True
+        assert body["configured"] is True
+        assert "secret" not in status.text
+        assert str(session) not in status.text
 
 
 def test_sweep_requires_handles_and_model_names_are_tight(client):

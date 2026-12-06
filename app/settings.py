@@ -45,7 +45,13 @@ def db_path() -> Path:
 
 
 def session_file(owner_key: str) -> Path:
-    """Per-viewer cookie jar. The local operator keeps the spec path x_session.json."""
+    """Playwright storage state. STRATA_X_SESSION is set in systems.env at deploy time."""
+    configured = os.environ.get("STRATA_X_SESSION", "").strip()
+    if configured:
+        path = Path(configured)
+        if not path.is_absolute():
+            return data_dir() / path
+        return path
     if owner_key.endswith(":user:dev") or owner_key.endswith(":local"):
         return data_dir() / "x_session.json"
     digest = hashlib.sha256(owner_key.encode()).hexdigest()[:24]
@@ -72,13 +78,20 @@ def valid_model(value: str) -> bool:
     return bool(_MODEL.fullmatch(value or ""))
 
 
+def ollama_enabled() -> bool:
+    return bool(os.environ.get("OLLAMA_HOST", "").strip())
+
+
 def ollama_host() -> str:
-    """Loopback only. A request cannot choose where prompts are sent."""
+    """Loopback, or host.docker.internal inside the container. A request cannot choose this."""
     fallback = "http://127.0.0.1:11434"
-    raw = os.environ.get("OLLAMA_HOST", fallback).strip().rstrip("/")
+    raw = os.environ.get("OLLAMA_HOST", "").strip().rstrip("/") or fallback
     parts = urlsplit(raw)
     host = (parts.hostname or "").lower()
-    if parts.scheme not in {"http", "https"} or host not in {"127.0.0.1", "localhost", "::1"}:
+    allowed = {"127.0.0.1", "localhost", "::1"}
+    if os.environ.get("STRATA_IN_DOCKER") == "1":
+        allowed.add("host.docker.internal")
+    if parts.scheme not in {"http", "https"} or host not in allowed:
         return fallback
     if parts.port is not None and not (1 <= parts.port <= 65535):
         return fallback

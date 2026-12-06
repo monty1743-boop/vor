@@ -7,6 +7,7 @@ import csv
 import io
 import json
 import logging
+import os
 import re
 import secrets
 import time
@@ -18,14 +19,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app import auth, db
 from app.demo_data import SAMPLE_CONFIG, sample_job_id, sample_tweets
-from app.ingest_playwright import (
-    browser_lock,
-    capture_allowed,
-    login_block_reason,
-    login_with_lock,
-    run_job,
-    session_summary,
-)
+from app.ingest_playwright import capture_allowed, run_job, session_summary
 from app.llm_triage import ollama_ready, run_triage
 from app.pivot_wayback import parse_keywords, sweep_commoncrawl, sweep_wayback
 from app.query_builder import build, external_dorks, keywords_from_config, parse_config
@@ -37,6 +31,7 @@ from app.settings import (
     ROOT,
     SWEEP_COOLDOWN_SECONDS,
     hosted,
+    ollama_enabled,
     valid_handle,
     valid_job_id,
     valid_model,
@@ -63,27 +58,51 @@ async def lifespan(_app: FastAPI):
     auth.shutdown()
 
 
+def _docs_url() -> str | None:
+    if hosted():
+        return None
+    return "/docs"
+
+
 app = FastAPI(
     title="Strata",
     version="1.0.0",
-    docs_url=None if hosted() else "/docs",
+    docs_url=_docs_url(),
     redoc_url=None,
     lifespan=lifespan,
 )
+
+_SECURITY_HEADERS = {
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+    "x-frame-options": "DENY",
+    "permissions-policy": "camera=(), microphone=(), geolocation=()",
+    "content-security-policy": (
+        "default-src 'self'; "
+        "script-src 'self'; "
+        "style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data:; "
+        "font-src 'self'; "
+        "connect-src 'self'; "
+        "frame-ancestors 'none'; "
+        "base-uri 'self'; "
+        "form-action 'self'"
+    ),
+}
 
 
 @app.middleware("http")
 async def gate(request: Request, call_next):
     path = request.url.path
+    if request.method in {"POST", "PUT", "PATCH"} and path.startswith("/api/"):
+        body = await request.body()
+        if len(body) > 65_536:
+            return JSONResponse(
+                {"detail": "That request is too large."},
+                status_code=413,
+                headers={"cache-control": "private, no-store"},
+            )
     if path.startswith("/api/"):
-        if request.method in {"POST", "PUT", "PATCH"}:
-            body = await request.body()
-            if len(body) > 65_536:
-                return JSONResponse(
-                    {"detail": "That request is too large."},
-                    status_code=413,
-                    headers={"cache-control": "private, no-store"},
-                )
         identity = await asyncio.to_thread(auth.identify, auth.header_map(request.headers))
         if not identity.get("verified") or not identity.get("sub"):
             return JSONResponse(
@@ -93,9 +112,8 @@ async def gate(request: Request, call_next):
             )
         request.state.identity = identity
     response = await call_next(request)
-    response.headers["x-content-type-options"] = "nosniff"
-    response.headers["referrer-policy"] = "no-referrer"
-    response.headers["x-frame-options"] = "DENY"
+    for name, value in _SECURITY_HEADERS.items():
+        response.headers[name] = value
     if path.startswith("/api/"):
         response.headers["cache-control"] = "private, no-store"
     return response
@@ -273,27 +291,6 @@ def auth_status(request: Request) -> dict:
     return session_summary(owner_from(request))
 
 
-@app.post("/api/auth/login")
-async def login(request: Request) -> dict:
-    owner = owner_from(request)
-    reason = login_block_reason()
-    if reason:
-        raise HTTPException(status_code=400, detail=reason)
-    if browser_lock.locked():
-        raise HTTPException(status_code=409, detail="The browser is busy with a capture. Stop it, then sign in.")
-    try:
-        await login_with_lock(owner)
-    except RuntimeError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except Exception as exc:
-        logger.exception("sign-in window failed")
-        raise HTTPException(
-            status_code=400,
-            detail="The sign-in window could not open. Install Chromium with `playwright install chromium` and run this on a computer with a display.",
-        ) from exc
-    return session_summary(owner)
-
-
 @app.post("/api/query/preview")
 async def preview(payload: dict) -> dict:
     try:
@@ -325,7 +322,7 @@ async def create_job(request: Request, payload: dict) -> dict:
     if not session_summary(owner)["signed_in"]:
         raise HTTPException(
             status_code=409,
-            detail="No X session saved yet. Sign in on this machine, or load the sample corpus.",
+            detail="No X session file yet. Add STRATA_X_SESSION in systems.env when you inject it, or load the sample corpus.",
         )
     job_id = secrets.token_hex(8)
     db.create_job(owner, job_id, config, built.query, len(built.chunks), status="running")
@@ -487,7 +484,7 @@ def llm_status(job_id: str, request: Request) -> dict:
 @app.get("/api/llm/health")
 async def llm_health(request: Request) -> dict:
     owner_from(request)
-    return {"ok": await ollama_ready()}
+    return {"ok": await ollama_ready(), "configured": ollama_enabled()}
 
 
 @app.post("/api/jobs/{job_id}/pivot/wayback")

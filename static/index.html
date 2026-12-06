@@ -6,26 +6,7 @@
   <meta name="robots" content="noindex">
   <title>Strata — historical search</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect fill='%2312100e' width='32' height='32'/%3E%3Cpath stroke='%23e2a65a' stroke-width='2' d='M6 10h20M8 16h16M11 22h10'/%3E%3C/svg%3E">
-  <script>
-    tailwind = window.tailwind || {};
-    tailwind.config = {
-      theme: {
-        extend: {
-          colors: {
-            ink: "#12100e",
-            cream: "#f3ecdf",
-            brass: "#e2a65a",
-            moss: "#b7c9a1"
-          },
-          fontFamily: {
-            sans: ["Outfit", "sans-serif"],
-            display: ["Fraunces", "serif"],
-            mono: ["IBM Plex Mono", "monospace"]
-          }
-        }
-      }
-    };
-  </script>
+  <script src="/static/tailwind-config.js"></script>
   <script src="/static/vendor/tailwind.js"></script>
   <link rel="stylesheet" href="/static/styles.css">
 </head>
@@ -41,16 +22,8 @@
       </div>
     </div>
     <div class="top-actions">
-      <p class="viewer" x-show="viewer">
-        <template x-if="viewer && viewer.simulated">
-          <span>Simulated viewer · <strong x-text="viewer.label"></strong></span>
-        </template>
-        <template x-if="viewer && !viewer.simulated">
-          <span>Signed in · <strong x-text="viewer.label"></strong></span>
-        </template>
-      </p>
+      <p class="viewer" x-text="auth.signed_in ? 'X session ready' : 'X session not configured'"></p>
       <button type="button" class="btn small" @click="loadSample()" :disabled="seeding">Load Graywick sample</button>
-      <button type="button" class="btn small" @click="login()" :disabled="loginBusy || !auth.login_available" x-text="loginBusy ? 'Waiting for X…' : 'Sign in to X'"></button>
     </div>
   </header>
 
@@ -158,7 +131,7 @@
       <div style="margin-top:0.9rem">
         <button class="btn primary" type="submit" :disabled="submitting || captureBusy()">Run this search</button>
       </div>
-      <p class="hint" x-show="auth.login_reason" x-text="auth.login_reason"></p>
+      <p class="hint" x-show="!auth.signed_in">A real search waits for an X session file. Set STRATA_X_SESSION in systems.env when you inject it. The sample corpus works without one.</p>
     </form>
 
     <section class="workspace">
@@ -279,7 +252,7 @@
               <div class="llm">
                 <h2>Score this cut</h2>
                 <p class="hint">The prompt runs on the tweets on screen, at most 30. Text is sent only to Ollama on this machine. If Ollama is offline and the box below is checked, a word-overlap score is stored instead and labeled as such.</p>
-                <p class="hint" x-text="ollama.ok ? 'Ollama is reachable on this machine.' : 'Ollama is not running on this machine.'"></p>
+                <p class="hint" x-text="ollamaNote()"></p>
                 <textarea class="area" x-model="llmPrompt" aria-label="Scoring prompt"></textarea>
                 <div class="grid-2" style="margin-top:0.45rem">
                   <label>Model

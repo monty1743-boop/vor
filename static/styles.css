@@ -361,6 +361,20 @@ label.check { display: flex; }
 }
 .dork:hover span { color: var(--brass-2); }
 
+.gate {
+  max-width: 28rem;
+  margin: 3.5rem auto;
+  padding: 1.3rem 1.3rem 1.5rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: rgba(28, 25, 21, 0.92);
+}
+.gate h2 {
+  font-family: "Fraunces", Palatino, Georgia, serif;
+  font-weight: 560;
+  margin: 0 0 0.4rem;
+}
+.mono { font-family: "IBM Plex Mono", ui-monospace, monospace; }
 .empty { padding: 1.5rem 0 1rem; max-width: 36rem; }
 .empty ol { padding-left: 1.1rem; color: var(--cream-dim); }
 .empty li { margin: 0.35rem 0; }

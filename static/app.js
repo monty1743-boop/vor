@@ -77,8 +77,7 @@ function messageFrom(data, fallback) {
 
 function strata() {
   return {
-    viewer: null,
-    auth: { signed_in: false, login_available: false, login_reason: "", saved_at: null },
+    auth: { signed_in: false, configured: false, saved_at: null },
     pane: "query",
     tab: "corpus",
     form: defaultForm(),
@@ -91,7 +90,6 @@ function strata() {
     filterTimer: null,
     submitting: false,
     seeding: false,
-    loginBusy: false,
     jobs: [],
     activeId: null,
     job: null,
@@ -108,7 +106,7 @@ function strata() {
     llmModel: "llama3.2",
     lexicalFallback: true,
     llm: null,
-    ollama: { ok: false },
+    ollama: { ok: false, configured: false },
     pivotKeywords: "",
     scanHtml: false,
     handleDraft: "",
@@ -128,7 +126,6 @@ function strata() {
 
     async init() {
       this.form = this.loadForm();
-      await this.loadMe();
       await this.loadAuth();
       await this.refreshPreview();
       await this.refreshJobs();
@@ -152,7 +149,12 @@ function strata() {
           data = { detail: text.slice(0, 240) };
         }
       }
-      if (!response.ok) throw new Error(messageFrom(data, response.statusText));
+      if (!response.ok) {
+        const error = new Error(messageFrom(data, response.statusText));
+        error.reason = data && data.reason;
+        error.status = response.status;
+        throw error;
+      }
       return data;
     },
 
@@ -161,21 +163,20 @@ function strata() {
       this.bannerKind = kind || "ok";
     },
 
-    async loadMe() {
-      try {
-        this.viewer = await this.api("/api/me");
-      } catch (error) {
-        this.viewer = null;
-        this.setBanner(error.message, "bad");
-      }
-    },
-
     async loadAuth() {
       try {
         this.auth = await this.api("/api/auth/status");
       } catch {
-        this.auth = { signed_in: false, login_available: false, login_reason: "", saved_at: null };
+        this.auth = { signed_in: false, configured: false, saved_at: null };
       }
+    },
+
+    ollamaNote() {
+      if (!this.ollama.configured) {
+        return "Ollama is not configured. Add OLLAMA_HOST to systems.env when you want model scores.";
+      }
+      if (this.ollama.ok) return "Ollama is reachable.";
+      return "Ollama is configured in systems.env but is not answering.";
     },
 
     async loadOllama() {
@@ -313,20 +314,6 @@ function strata() {
       this.applyConfig(this.job.config || {});
       this.pane = "query";
       this.showIssues = true;
-    },
-
-    async login() {
-      this.loginBusy = true;
-      this.setBanner("A browser window should open on this machine. Sign in to X there.", "ok");
-      try {
-        this.auth = await this.api("/api/auth/login", { method: "POST" });
-        this.setBanner(this.auth.signed_in ? "X session saved on this machine." : "Sign-in did not finish.", this.auth.signed_in ? "ok" : "bad");
-      } catch (error) {
-        this.setBanner(error.message, "bad");
-        await this.loadAuth();
-      } finally {
-        this.loginBusy = false;
-      }
     },
 
     async refreshJobs() {

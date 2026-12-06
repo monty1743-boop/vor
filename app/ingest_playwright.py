@@ -50,6 +50,13 @@ def capture_allowed() -> bool:
     return not hosted()
 
 
+def chromium_args() -> list[str]:
+    """The container drops privileges, so Chromium cannot use its sandbox there."""
+    if os.environ.get("STRATA_IN_DOCKER") == "1":
+        return ["--no-sandbox", "--disable-dev-shm-usage"]
+    return []
+
+
 def login_block_reason() -> str | None:
     if not capture_allowed():
         return (
@@ -155,7 +162,7 @@ async def _execute_job(job_id: str, owner_key: str, collector) -> None:
                     owner_key,
                     job_id,
                     status="error",
-                    error="No X session saved yet. Sign in on this machine first.",
+                    error="No X session file yet. Set STRATA_X_SESSION in systems.env when you inject the Playwright storage state.",
                 )
                 return
         failures: list[str] = []
@@ -238,7 +245,7 @@ async def interactive_login(owner_key: str) -> None:
         from playwright.async_api import async_playwright
 
         async with async_playwright() as playwright:
-            browser = await playwright.chromium.launch(headless=False)
+            browser = await playwright.chromium.launch(headless=False, args=chromium_args())
             context = await browser.new_context(viewport={"width": 1280, "height": 900}, locale="en-US")
             page = await context.new_page()
             await page.goto("https://x.com/i/flow/login", wait_until="domcontentloaded")
@@ -263,19 +270,17 @@ def session_summary(owner_key: str) -> dict:
     from app.settings import session_file
 
     path = session_file(owner_key)
-    reason = login_block_reason()
+    configured = bool(os.environ.get("STRATA_X_SESSION", "").strip()) or path.is_file()
     summary = {
         "signed_in": False,
+        "configured": configured,
         "saved_at": None,
-        "login_available": reason is None,
-        "login_reason": reason or "",
     }
     if not path.is_file():
         return summary
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
-        summary["login_reason"] = summary["login_reason"] or "The saved session file could not be read."
         return summary
     cookies = data.get("cookies") if isinstance(data, dict) else None
     names = set()
@@ -293,7 +298,7 @@ async def _capture_with_browser(owner_key: str, query: str, job_id: str) -> list
 
     path = session_file(owner_key)
     async with async_playwright() as playwright:
-        browser = await playwright.chromium.launch(headless=True)
+        browser = await playwright.chromium.launch(headless=True, args=chromium_args())
         context = await browser.new_context(
             storage_state=str(path),
             viewport={"width": 1280, "height": 900},
