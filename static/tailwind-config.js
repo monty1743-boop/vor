@@ -3,10 +3,10 @@ window.tailwind.config = {
   theme: {
     extend: {
       colors: {
-        ink: "#12100e",
-        cream: "#f3ecdf",
-        brass: "#e2a65a",
-        moss: "#b7c9a1",
+        ink: "#070106",
+        cream: "#e7ffe8",
+        brass: "#39ff14",
+        moss: "#39ff14",
       },
       fontFamily: {
         sans: ["Outfit", "sans-serif"],
