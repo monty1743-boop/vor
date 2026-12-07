@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
-  <title>Vor — historical search</title>
+  <title>Vor — public review</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect fill='%2312100e' width='32' height='32'/%3E%3Cpath stroke='%23e2a65a' stroke-width='2' d='M6 10h20M8 16h16M11 22h10'/%3E%3C/svg%3E">
   <script src="/static/tailwind-config.js"></script>
   <script src="/static/vendor/tailwind.js"></script>
@@ -18,12 +18,11 @@
       </svg>
       <div>
         <div class="word">Vor</div>
-        <p class="tag">Historical search, kept on this machine.</p>
+        <p class="tag">Public information, gathered on this machine for review.</p>
       </div>
     </div>
     <div class="top-actions">
-      <p class="viewer" x-text="auth.signed_in ? 'X API ready' : 'X API not configured'"></p>
-      <button type="button" class="btn small" @click="loadSample()" :disabled="seeding">Load Graywick sample</button>
+      <p class="viewer">Legal public sources only</p>
     </div>
   </header>
 
@@ -34,113 +33,9 @@
 
   <div class="shell" :class="pane === 'query' ? 'show-query' : 'show-results'">
     <form class="builder" autocomplete="off" @submit.prevent="runSearch()">
-      <p class="section-label">Words</p>
-      <div class="stack">
-        <label>All of these
-          <input class="field" x-model="form.keywords_all" @input="touchField()" placeholder="Sable flood">
-        </label>
-        <label>Any of these
-          <input class="field" x-model="form.keywords_any" @input="touchField()" placeholder="sandbag, levee, gauge">
-        </label>
-        <label>Exact phrase
-          <input class="field" x-model="form.exact_phrase" @input="touchField()" placeholder="flood stage">
-        </label>
-        <label>Exclude words
-          <input class="field" x-model="form.exclude" @input="touchField()" placeholder="giveaway, spam">
-        </label>
-      </div>
+      <p class="hint">Name a person, set the dates, and Vor gathers what public offices and archives already publish. Posts on X are optional.</p>
 
-      <p class="section-label">Dates</p>
-      <div class="grid-2">
-        <label>Start
-          <input class="field" type="date" x-model="form.date_start" @change="touchField()">
-        </label>
-        <label>End
-          <input class="field" type="date" x-model="form.date_end" @change="touchField()">
-        </label>
-      </div>
-      <p class="hint">UTC. X receives each window as start_time and end_time. Archives use the same dates.</p>
-
-      <p class="section-label">X</p>
-      <label class="check"><input type="checkbox" x-model="form.search_x" @change="touchField()"> Search X</label>
-      <div x-show="form.search_x">
-        <label class="chunk-field">Chunk
-          <select class="field" x-model="form.chunk_size" @change="touchField()">
-            <option value="daily">Daily</option>
-            <option value="weekly">Weekly</option>
-            <option value="monthly">Monthly</option>
-          </select>
-        </label>
-        <label>From handles
-          <input class="field" x-model="form.from_handles" @input="touchField()" placeholder="councilor_pell, mara_lin">
-        </label>
-        <label class="check"><input type="checkbox" x-model="form.exclude_retweets" @change="touchField()"> Exclude reposts</label>
-        <details class="more">
-          <summary>More X filters</summary>
-          <div class="stack">
-            <label>To handles
-              <input class="field" x-model="form.to_handles" @input="touchField()" placeholder="graywick_em">
-            </label>
-            <label>Mentioning
-              <input class="field" x-model="form.mention_handles" @input="touchField()" placeholder="sablegauge">
-            </label>
-          </div>
-          <div class="grid-3" style="margin-top:0.45rem">
-            <label>Latitude
-              <input class="field" x-model="form.latitude" @input="touchField()" placeholder="41.8781" inputmode="decimal">
-            </label>
-            <label>Longitude
-              <input class="field" x-model="form.longitude" @input="touchField()" placeholder="-87.6298" inputmode="decimal">
-            </label>
-            <label>Radius
-              <input class="field" x-model="form.radius" @input="touchField()" placeholder="10" inputmode="decimal">
-            </label>
-          </div>
-          <label class="label" style="margin-top:0.45rem">Unit
-            <select class="field" x-model="form.radius_unit" @change="touchField()">
-              <option value="mi">miles</option>
-              <option value="km">kilometers</option>
-            </select>
-          </label>
-          <p class="hint">Posts with a place inside this radius. X accepts a radius under 25 miles.</p>
-          <div class="checks">
-            <label class="check"><input type="checkbox" x-model="form.replies_only" @change="touchField()"> Replies only</label>
-            <label class="check"><input type="checkbox" x-model="form.has_media" @change="touchField()"> Has media</label>
-            <label class="check"><input type="checkbox" x-model="form.include_links" @change="touchField()"> Include links</label>
-          </div>
-        </details>
-        <div class="preview-head" style="margin-top:1.1rem">
-          <p class="section-label" style="margin:0">X query</p>
-          <button type="button" class="textbtn" @click="copyQuery()">Copy</button>
-        </div>
-        <textarea class="area" x-model="previewText" @input="onPreviewInput()" spellcheck="false" aria-label="X query"></textarea>
-        <p class="hint" x-show="useRaw">This edited query is what X will run. Dates stay in the date fields. <button type="button" class="textbtn" @click="resetPreview()">Reset to the fields</button></p>
-        <p class="hint" x-show="preview.chunks.length" x-text="preview.chunks.length + ' ' + form.chunk_size + ' windows'"></p>
-        <ul class="chunks">
-          <template x-for="chunk in preview.chunks.slice(0, 8)" :key="chunk.since">
-            <li x-text="chunk.label"></li>
-          </template>
-        </ul>
-        <p class="hint" x-show="preview.chunks.length > 8" x-text="'+ ' + (preview.chunks.length - 8) + ' more windows'"></p>
-      </div>
-
-      <p class="section-label">Archives</p>
-      <div class="checks">
-        <label class="check"><input type="checkbox" x-model="form.search_wayback" @change="touchField()"> Wayback Machine</label>
-        <label class="check"><input type="checkbox" x-model="form.search_commoncrawl" @change="touchField()"> Common Crawl</label>
-      </div>
-      <div x-show="form.search_wayback || form.search_commoncrawl">
-        <label>Handles
-          <textarea class="area" x-model="form.archive_handles" @input="touchField()" placeholder="Uses the X from-handles when this is empty" aria-label="Archive handles"></textarea>
-        </label>
-        <label>Keywords in archived pages
-          <input class="field" x-model="form.archive_keywords" @input="touchField()" placeholder="Uses the words above when this is empty">
-        </label>
-        <label class="check" x-show="form.search_wayback"><input type="checkbox" x-model="form.scan_html" @change="touchField()"> Scan archived HTML for those keywords</label>
-        <p class="hint">At most 12 handles and 8 stored Common Crawl pages. The HTML scan opens at most five Wayback pages.</p>
-      </div>
-
-      <p class="section-label">Public records</p>
+      <p class="section-label">Person</p>
       <div class="grid-2">
         <label>Last name
           <input class="field" x-model="form.record_last" @input="touchField()" placeholder="River" aria-label="Last name">
@@ -157,7 +52,78 @@
           <input class="field" x-model="form.record_street" @input="touchField()" placeholder="Main" aria-label="Street">
         </label>
       </div>
-      <p class="hint">A last name, with the dates above, pulls the Illinois prison population file for that window and the Tazewell jail roster. The other offices are links you open yourself.</p>
+
+      <p class="section-label">Dates</p>
+      <div class="grid-2">
+        <label>Start
+          <input class="field" type="date" x-model="form.date_start" @change="touchField()">
+        </label>
+        <label>End
+          <input class="field" type="date" x-model="form.date_end" @change="touchField()">
+        </label>
+      </div>
+      <p class="hint">These dates pick the prison population file and which jail bookings to keep. Archives use them too.</p>
+      <p class="hint">A last name pulls that prison file and the Tazewell jail roster. Property, courts, and the other offices stay links you open yourself.</p>
+
+      <p class="section-label">Public archives</p>
+      <div class="checks">
+        <label class="check"><input type="checkbox" x-model="form.search_wayback" @change="touchField()"> Wayback Machine</label>
+        <label class="check"><input type="checkbox" x-model="form.search_commoncrawl" @change="touchField()"> Common Crawl</label>
+      </div>
+      <div x-show="form.search_wayback || form.search_commoncrawl">
+        <label>What to look for
+          <input class="field" x-model="form.keywords_all" @input="touchField()" placeholder="levee, sandbag">
+        </label>
+        <label>Handles
+          <textarea class="area" x-model="form.archive_handles" @input="touchField()" placeholder="One public handle per line" aria-label="Archive handles"></textarea>
+        </label>
+        <label class="check" x-show="form.search_wayback"><input type="checkbox" x-model="form.scan_html" @change="touchField()"> Read archived pages for those words</label>
+        <p class="hint">At most 12 handles and 8 stored Common Crawl pages.</p>
+      </div>
+
+      <details class="more">
+        <summary>Also include posts on X</summary>
+        <label class="check"><input type="checkbox" x-model="form.search_x" @change="touchField()"> Include posts on X</label>
+        <div x-show="form.search_x">
+          <p class="hint" x-show="!auth.signed_in">Posts wait for a bearer token in X_BEARER.</p>
+          <label>Words
+            <input class="field" x-model="form.keywords_all" @input="touchField()" placeholder="Sable flood">
+          </label>
+          <label>Any of these
+            <input class="field" x-model="form.keywords_any" @input="touchField()" placeholder="sandbag, levee">
+          </label>
+          <label>Exact phrase
+            <input class="field" x-model="form.exact_phrase" @input="touchField()" placeholder="flood stage">
+          </label>
+          <label>Exclude words
+            <input class="field" x-model="form.exclude" @input="touchField()" placeholder="giveaway">
+          </label>
+          <label class="chunk-field">Chunk
+            <select class="field" x-model="form.chunk_size" @change="touchField()">
+              <option value="daily">Daily</option>
+              <option value="weekly">Weekly</option>
+              <option value="monthly">Monthly</option>
+            </select>
+          </label>
+          <label>From handles
+            <input class="field" x-model="form.from_handles" @input="touchField()" placeholder="councilor_pell">
+          </label>
+          <label class="check"><input type="checkbox" x-model="form.exclude_retweets" @change="touchField()"> Exclude reposts</label>
+          <label>To handles
+            <input class="field" x-model="form.to_handles" @input="touchField()" placeholder="graywick_em">
+          </label>
+          <label>Mentioning
+            <input class="field" x-model="form.mention_handles" @input="touchField()" placeholder="sablegauge">
+          </label>
+          <div class="preview-head" style="margin-top:0.8rem">
+            <p class="section-label" style="margin:0">Post query</p>
+            <button type="button" class="textbtn" @click="copyQuery()">Copy</button>
+          </div>
+          <textarea class="area" x-model="previewText" @input="onPreviewInput()" spellcheck="false" aria-label="Post query"></textarea>
+          <p class="hint" x-show="useRaw">This edited text is what X will run. Dates stay in the date fields. <button type="button" class="textbtn" @click="resetPreview()">Reset to the fields</button></p>
+          <p class="hint" x-show="preview.chunks.length" x-text="preview.chunks.length + ' ' + form.chunk_size + ' windows'"></p>
+        </div>
+      </details>
 
       <template x-if="showIssues">
         <div>
@@ -166,7 +132,7 @@
         </div>
       </template>
       <div style="margin-top:0.9rem">
-        <button class="btn primary" type="submit" :disabled="submitting || captureBusy()">Run selected searches</button>
+        <button class="btn primary" type="submit" :disabled="submitting || captureBusy()">Gather for review</button>
       </div>
       <p class="hint" x-text="runPlan()"></p>
       <p class="hint" x-show="form.search_x && !auth.signed_in">X waits for a bearer token in X_BEARER. The sample corpus works without one.</p>
@@ -182,22 +148,22 @@
         <div class="jobbar" x-show="jobs.length">
           <template x-for="item in jobs" :key="item.id">
             <button type="button" class="chip" :class="{ 'is-on': item.id === activeId }" @click="selectJob(item.id)">
-              <b x-text="item.sample ? 'Graywick sample' : 'Search'"></b>
-              <span x-text="item.tweets_captured + ' tweets · ' + item.status"></span>
+              <b x-text="item.sample ? 'Sample packet' : 'Review'"></b>
+              <span x-text="item.status"></span>
             </button>
           </template>
         </div>
 
         <template x-if="!activeId">
           <div class="empty">
-            <h2>One run can search every source you fill in.</h2>
+            <h2>Gather what is already public, then review it here.</h2>
             <ol>
-              <li>Words and dates are shared. Check X, Wayback, Common Crawl, or type a last name.</li>
-              <li>Run selected searches starts every checked or filled source together.</li>
-              <li>Posts land here. Archive hits and public records land on their tabs.</li>
+              <li>Enter a name and the dates. That pulls the prison file and the jail roster.</li>
+              <li>Check Wayback or Common Crawl when you want archived public pages.</li>
+              <li>Posts on X are optional. The review tab and the PDF hold what came back.</li>
             </ol>
-            <button type="button" class="btn" @click="loadSample()">Open the Graywick sample</button>
-            <p class="hint">The sample is a fictional 2019 flood. It is not from X. Use it to learn the filters before the X API token is set.</p>
+            <button type="button" class="btn" @click="loadSample()" :disabled="seeding">Open the sample packet</button>
+            <p class="hint">The sample is a fictional packet, so you can see the review layout before a real name is entered.</p>
           </div>
         </template>
 
@@ -226,9 +192,31 @@
             </div>
 
             <div class="tabs" role="tablist">
-              <button type="button" class="btn small" :class="{ 'is-on': tab === 'corpus' }" @click="showTab('corpus')">Corpus</button>
-              <button type="button" class="btn small" :class="{ 'is-on': tab === 'archive' }" @click="showTab('archive')">Archives</button>
+              <button type="button" class="btn small" :class="{ 'is-on': tab === 'review' }" @click="showTab('review')">Review</button>
               <button type="button" class="btn small" :class="{ 'is-on': tab === 'records' }" @click="showTab('records')">Records</button>
+              <button type="button" class="btn small" :class="{ 'is-on': tab === 'archive' }" @click="showTab('archive')">Archives</button>
+              <button type="button" class="btn small" :class="{ 'is-on': tab === 'corpus' }" @click="showTab('corpus')">Posts</button>
+            </div>
+
+            <div x-show="tab === 'review'" class="block">
+              <h2>Review</h2>
+              <p class="hint">Public material gathered for this run. Open a tab for the full set. The PDF is the packet.</p>
+              <p class="hint"><a :href="pdfHref()">Download the PDF</a></p>
+              <p class="count" x-text="recordHits.length + ' record rows · ' + hits.length + ' archive pages · ' + (job.tweets_captured || 0) + ' posts'"></p>
+              <template x-for="(hit, index) in recordHits.slice(0, 6)" :key="'rev-r' + index">
+                <article class="hit">
+                  <div class="hit-top"><strong x-text="hit.office"></strong><span class="when" x-text="hit.kind === 'hit' ? 'from the file' : 'open this search'"></span></div>
+                  <p x-text="hit.title"></p>
+                  <p class="snippet" x-show="hit.detail" x-text="hit.detail"></p>
+                </article>
+              </template>
+              <template x-for="(hit, index) in hits.slice(0, 4)" :key="'rev-a' + index">
+                <article class="hit">
+                  <div class="hit-top"><strong x-text="hit.source"></strong><span class="when" x-text="hit.timestamp"></span></div>
+                  <p class="snippet" x-show="hit.snippet" x-text="hit.snippet"></p>
+                </article>
+              </template>
+              <p class="hint" x-show="recordHits.length === 0 && hits.length === 0 && !(job.tweets_captured)">Nothing gathered yet.</p>
             </div>
 
             <div x-show="tab === 'corpus'">

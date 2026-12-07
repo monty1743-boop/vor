@@ -1,6 +1,6 @@
 # Vor
 
-Vor is a self-hosted desk for historical X search. The name is Vör, the Norse figure from whom nothing can be concealed. You describe a query, the app splits the dates into daily, weekly, or monthly windows, and the X API full-archive search reads each window into SQLite on this machine. From that capture you can search, cut dates, open a thread, score rows, export, and pivot the handles into public archives.
+Vor gathers public information from legal public sources and keeps it on this machine for review. The name is Vör. A name and a date window pull the Illinois prison population file and the Tazewell jail roster. Wayback and Common Crawl are optional. Posts on X are optional. The other offices are links a person opens.
 
 There is no login screen. The desk is for the machine it runs on. Connections to X, Ollama, and later systems are entries in `systems.env`, filled in when you deploy.
 
@@ -39,7 +39,7 @@ Search-within uses SQLite FTS5 across tweet text, handle, bio, and location. Twe
 
 The Archives tab sweeps up to 12 handles through the Wayback Machine and Common Crawl. Common Crawl pages are read from the stored crawl file, up to 8 per handle. The tab also builds Google, Bing, and Yandex links.
 
-The Records tab searches county and state pages for Peoria, Tazewell, Woodford, and McLean: property records, McLean criminal and civil cases, the Peoria warrant list, the Tazewell and Woodford jail rosters, and the Illinois prison search. **PDF** gathers that sweep with the posts and archive hits already on the capture.
+The Records tab reads the dated prison file and the Tazewell roster. Property, courts, warrants, and the other offices are links. **PDF** is the review packet: records, archive text, and posts when those were included.
 
 ## Tests
 

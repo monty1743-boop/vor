@@ -57,7 +57,7 @@ function defaultForm() {
     replies_only: false,
     has_media: false,
     include_links: false,
-    search_x: true,
+    search_x: false,
     search_wayback: false,
     search_commoncrawl: false,
     archive_handles: "",
@@ -106,7 +106,7 @@ function vor() {
   return {
     auth: { signed_in: false, configured: false, saved_at: null },
     pane: "query",
-    tab: "corpus",
+    tab: "review",
     form: defaultForm(),
     previewText: "",
     useRaw: false,
@@ -223,7 +223,7 @@ function vor() {
 
     loadForm() {
       try {
-        const saved = sessionStorage.getItem("vor.form.v1");
+        const saved = sessionStorage.getItem("vor.form.v2");
         if (!saved) return defaultForm();
         return { ...defaultForm(), ...JSON.parse(saved) };
       } catch {
@@ -233,7 +233,7 @@ function vor() {
 
     saveForm() {
       try {
-        sessionStorage.setItem("vor.form.v1", JSON.stringify(this.form));
+        sessionStorage.setItem("vor.form.v2", JSON.stringify(this.form));
       } catch {
         /* private mode */
       }
@@ -293,12 +293,12 @@ function vor() {
 
     runPlan() {
       const parts = [];
-      if (this.form.search_x) parts.push("X");
+      if (String(this.form.record_last || "").trim()) parts.push("public records");
       if (this.form.search_wayback) parts.push("Wayback");
       if (this.form.search_commoncrawl) parts.push("Common Crawl");
-      if (String(this.form.record_last || "").trim()) parts.push("public records");
-      if (!parts.length) return "Check X or an archive, or enter a last name.";
-      return "This run starts " + parts.join(", ") + " together.";
+      if (this.form.search_x) parts.push("posts on X");
+      if (!parts.length) return "Enter a last name, check an archive, or include posts on X.";
+      return "This gathers " + parts.join(", ") + " for review.";
     },
 
     async runSearch() {
@@ -314,9 +314,7 @@ function vor() {
         const job = await this.api("/api/jobs", { method: "POST", body: this.previewPayload() });
         this.setBanner(this.runPlan(), "ok");
         this.pane = "results";
-        if (!this.form.search_x && this.recordSearching) this.tab = "records";
-        else if (!this.form.search_x && this.sweeping) this.tab = "archive";
-        else this.tab = "corpus";
+        this.tab = "review";
         await this.refreshJobs();
         await this.selectJob(job.id);
       } catch (error) {
