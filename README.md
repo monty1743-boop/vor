@@ -37,7 +37,7 @@ Search-within uses SQLite FTS5 across tweet text, handle, bio, and location. Twe
 
 **Score shown tweets** uses Ollama only when `OLLAMA_HOST` is set. Otherwise the score is word overlap and the reason says so.
 
-The Archives tab sweeps up to 12 handles through the Wayback Machine and Common Crawl’s public index, and builds Google, Bing, and Yandex links. Crawl payloads are not downloaded.
+The Archives tab sweeps up to 12 handles through the Wayback Machine and Common Crawl. Common Crawl pages are read from the stored crawl file, up to 8 per handle. The tab also builds Google, Bing, and Yandex links.
 
 The Records tab searches county and state pages for Peoria, Tazewell, Woodford, and McLean: property records, McLean criminal and civil cases, the Peoria warrant list, the Tazewell and Woodford jail rosters, and the Illinois prison search. **PDF** gathers that sweep with the posts and archive hits already on the capture.
 

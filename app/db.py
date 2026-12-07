@@ -720,7 +720,7 @@ def insert_archive_hit(owner_key: str, job_id: str, hit: dict) -> None:
                 hit.get("original_url") or "",
                 hit.get("archive_url") or "",
                 hit.get("matched_keywords"),
-                (hit.get("snippet") or "")[:180],
+                (hit.get("snippet") or "")[:2000],
             ),
         )
 

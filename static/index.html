@@ -137,7 +137,7 @@
           <input class="field" x-model="form.archive_keywords" @input="touchField()" placeholder="Uses the words above when this is empty">
         </label>
         <label class="check" x-show="form.search_wayback"><input type="checkbox" x-model="form.scan_html" @change="touchField()"> Scan archived HTML for those keywords</label>
-        <p class="hint">At most 12 handles. Crawl pages are not downloaded. The HTML scan opens at most five Wayback pages.</p>
+        <p class="hint">At most 12 handles and 8 stored Common Crawl pages. The HTML scan opens at most five Wayback pages.</p>
       </div>
 
       <p class="section-label">Public records</p>
@@ -354,7 +354,7 @@
 
             <div x-show="tab === 'archive'" class="block">
               <h2>Archives</h2>
-              <p class="hint">Hits from the Wayback and Common Crawl boxes checked on the left. Crawl payloads are not downloaded.</p>
+              <p class="hint">Hits from the Wayback and Common Crawl boxes checked on the left. A Common Crawl row includes text from the stored page when the crawl file was fetched.</p>
               <template x-for="run in pivotRuns" :key="run.source">
                 <p class="status-line" x-text="run.source + ' · ' + run.status + (run.message ? ' · ' + run.message : '') + ' · ' + run.done + '/' + run.total"></p>
               </template>

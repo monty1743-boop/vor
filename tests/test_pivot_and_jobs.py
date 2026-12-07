@@ -6,13 +6,18 @@ import httpx
 from app import db
 from app.ingest_x import run_job
 from app.llm_triage import lexical_score
+import gzip
+
 from app.pivot_wayback import (
     canonical_status_url,
     find_keywords,
     html_to_text,
     parse_cdx,
     select_indexes,
+    sweep_commoncrawl,
     sweep_wayback,
+    warc_page_text,
+    warc_request,
     vetted_https,
     wayback_snapshot,
 )
@@ -231,3 +236,69 @@ def test_lexical_score_is_labeled_and_ranks_the_flood():
 
 def test_cdx_parser_ignores_a_bare_error():
     assert parse_cdx(b"Blocked") == []
+
+
+def _warc(html: str) -> bytes:
+    http = b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n" + html.encode()
+    record = (
+        b"WARC/1.0\r\nWARC-Type: response\r\n\r\n" + http
+    )
+    return gzip.compress(record)
+
+
+def test_common_crawl_downloads_the_stored_page(tmp_path, monkeypatch):
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "t.db"))
+    db.init_db()
+    db.create_job("production:user:dev", "job-cc", {}, "q", 1, status="completed")
+    filename = "crawl-data/CC-MAIN-2019-13/segments/1552912345.67/warc/CC-MAIN-20190315120000-20190315140000-00012.warc.gz"
+    assert warc_request(filename, "100", "40")[0].startswith("https://data.commoncrawl.org/")
+    assert warc_request("../etc/passwd", "0", "10") is None
+    assert warc_request(filename, "0", "90000000") is None
+    blob = _warc("<html><p>The levee crew stacked sandbags.</p></html>")
+    assert "sandbags" in warc_page_text(blob)
+    hosts = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        hosts.append(request.url.host)
+        if request.url.host == "index.commoncrawl.org" and request.url.path == "/collinfo.json":
+            return httpx.Response(
+                200,
+                json=[{
+                    "cdx-api": "https://index.commoncrawl.org/CC-MAIN-2019-13-index",
+                    "from": "2019-03-01",
+                    "to": "2019-03-31",
+                }],
+            )
+        if request.url.host == "index.commoncrawl.org":
+            return httpx.Response(
+                200,
+                text=json.dumps({
+                    "timestamp": "20190315120000",
+                    "url": "https://twitter.com/nasa/status/99",
+                    "status": "200",
+                    "filename": filename,
+                    "offset": "100",
+                    "length": "40",
+                }),
+            )
+        if request.url.host != "data.commoncrawl.org":
+            raise AssertionError(request.url)
+        assert request.headers["range"] == "bytes=100-139"
+        return httpx.Response(206, content=blob)
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler), follow_redirects=False)
+    asyncio.run(
+        sweep_commoncrawl(
+            "production:user:dev",
+            "job-cc",
+            ["nasa"],
+            "2019-03-01",
+            "2019-03-31",
+            client=client,
+            pause=0,
+        )
+    )
+    status = db.archive_status("production:user:dev", "job-cc")
+    assert status["runs"][0]["message"] == "Downloaded 1 stored page."
+    assert "sandbags" in status["hits"][0]["snippet"]
+    assert set(hosts) <= {"index.commoncrawl.org", "data.commoncrawl.org"}

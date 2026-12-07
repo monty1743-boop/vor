@@ -1,13 +1,14 @@
 """Public archive pivots for handles already in a result set.
 
-Requests go only to web.archive.org and index.commoncrawl.org, and only to
-URLs this module builds from a validated handle. Redirects that leave those
-hosts are dropped. Common Crawl is an index lookup: crawl payloads are not
-downloaded.
+Requests go only to web.archive.org, index.commoncrawl.org, and
+data.commoncrawl.org, and only to URLs this module builds. Redirects that
+leave those hosts are dropped. A Common Crawl hit is fetched as the one WARC
+record named by the index, not by visiting the original site.
 """
 
 from __future__ import annotations
 
+import gzip
 import json
 import logging
 import re
@@ -18,13 +19,16 @@ from urllib.parse import urlencode, urljoin, urlsplit, urlunsplit
 import httpx
 
 from app import db
-from app.settings import MAX_CC_INDEXES, MAX_CDX_ROWS, MAX_HTML_BYTES, MAX_HTML_SCANS
+from app.settings import MAX_CC_INDEXES, MAX_CC_PAGES, MAX_CDX_ROWS, MAX_HTML_BYTES, MAX_HTML_SCANS
 
 logger = logging.getLogger("vor.pivot")
 
-_ARCHIVE_HOSTS = {"web.archive.org", "index.commoncrawl.org"}
+_ARCHIVE_HOSTS = {"web.archive.org", "index.commoncrawl.org", "data.commoncrawl.org"}
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _STAMP = re.compile(r"^\d{8,14}$")
+_WARC_FILE = re.compile(
+    r"^crawl-data/CC-MAIN-\d{4}-\d{2}/segments/[0-9.]+/warc/CC-MAIN-\d{14}-\d{14}-\d+\.warc\.gz$"
+)
 _UA = "VorHistoricalSearch/1.0 (personal historical research)"
 
 
@@ -187,9 +191,49 @@ def parse_commoncrawl(body: bytes) -> list[dict]:
                 "timestamp": str(item.get("timestamp") or ""),
                 "url": str(item.get("url") or ""),
                 "status": str(item.get("status") or ""),
+                "filename": str(item.get("filename") or ""),
+                "offset": str(item.get("offset") or ""),
+                "length": str(item.get("length") or ""),
             }
         )
     return rows
+
+
+
+def warc_request(filename: str, offset: str, length: str) -> tuple[str, str] | None:
+    """One compressed record on data.commoncrawl.org, or nothing if the location is not theirs."""
+    if not _WARC_FILE.fullmatch(filename or ""):
+        return None
+    try:
+        start = int(offset)
+        size = int(length)
+    except (TypeError, ValueError):
+        return None
+    if start < 0 or not 1 <= size <= 2_000_000:
+        return None
+    url = vetted_https(f"https://data.commoncrawl.org/{filename}", {"data.commoncrawl.org"})
+    if not url:
+        return None
+    return url, f"bytes={start}-{start + size - 1}"
+
+
+def warc_page_text(blob: bytes) -> str:
+    """Plain text from one gzipped WARC response record."""
+    if not blob:
+        return ""
+    try:
+        raw = gzip.decompress(blob)
+    except OSError:
+        return ""
+    if not raw.startswith(b"WARC/"):
+        return ""
+    parts = raw.split(b"\r\n\r\n", 2)
+    if len(parts) < 3:
+        parts = raw.split(b"\n\n", 2)
+    if len(parts) < 3:
+        return ""
+    body = parts[2][:MAX_HTML_BYTES]
+    return html_to_text(body.decode("utf-8", "replace"))
 
 
 def select_indexes(body: bytes, date_start: str, date_end: str) -> list[str]:
@@ -318,17 +362,19 @@ async def sweep_commoncrawl(
                 message="No Common Crawl index overlapped those dates.",
             )
             return
+        downloaded = 0
         for index, handle in enumerate(handles):
             if not db.get_job(owner_key, job_id):
                 db.update_archive_run(run_id, status="error", message="The search was deleted.")
                 return
+            pages_left = MAX_CC_PAGES
             for api in indexes:
                 query = urlencode(
                     {
                         "url": f"twitter.com/{handle}/status/",
                         "matchType": "prefix",
                         "output": "json",
-                        "fl": "timestamp,url,status",
+                        "fl": "timestamp,url,status,filename,offset,length",
                         "filter": "status:200",
                         "limit": "15",
                     }
@@ -348,6 +394,22 @@ async def sweep_commoncrawl(
                     archive = f"https://web.archive.org/web/*/{original}"
                     if vetted_https(archive, {"web.archive.org"}) is None:
                         archive = ""
+                    page = ""
+                    located = warc_request(row["filename"], row["offset"], row["length"])
+                    if located and pages_left > 0:
+                        record_url, byte_range = located
+                        page = warc_page_text(
+                            await _fetch(
+                                client,
+                                record_url,
+                                headers={"Range": byte_range},
+                                accept=(200, 206),
+                            )
+                        )
+                        if page:
+                            pages_left -= 1
+                            downloaded += 1
+                    snippet = page[:1600]
                     db.insert_archive_hit(
                         owner_key,
                         job_id,
@@ -358,7 +420,7 @@ async def sweep_commoncrawl(
                             "original_url": original,
                             "archive_url": archive,
                             "matched_keywords": None,
-                            "snippet": "",
+                            "snippet": snippet,
                         },
                     )
             db.update_archive_run(run_id, done=index + 1)
@@ -370,7 +432,11 @@ async def sweep_commoncrawl(
             run_id,
             status="completed",
             done=len(handles),
-            message="Index hits only. Crawl payloads were not downloaded.",
+            message=(
+                f"Downloaded {downloaded} stored page{'s' if downloaded != 1 else ''}."
+                if downloaded
+                else "Index hits only. No crawl file location was returned."
+            ),
         )
     except Exception:
         logger.exception("common crawl sweep failed")
@@ -398,17 +464,25 @@ def _cdx_url(pattern: str, date_start: str, date_end: str) -> str:
     return "https://web.archive.org/cdx/search/cdx?" + urlencode(params)
 
 
-async def _fetch(client: httpx.AsyncClient, url: str, *, limit: int = 2_000_000, depth: int = 0) -> bytes:
+async def _fetch(
+    client: httpx.AsyncClient,
+    url: str,
+    *,
+    limit: int = 2_000_000,
+    depth: int = 0,
+    headers: dict[str, str] | None = None,
+    accept: tuple[int, ...] = (200,),
+) -> bytes:
     vetted = vetted_https(url, _ARCHIVE_HOSTS)
     if not vetted:
         return b""
     status = 0
     location = ""
-    async with client.stream("GET", vetted) as response:
+    async with client.stream("GET", vetted, headers=headers) as response:
         status = response.status_code
         if status in {301, 302, 303, 307, 308}:
             location = response.headers.get("location") or ""
-        elif status != 200:
+        elif status not in accept:
             return b""
         else:
             chunks: list[bytes] = []
@@ -430,7 +504,7 @@ async def _fetch(client: httpx.AsyncClient, url: str, *, limit: int = 2_000_000,
     nxt = urljoin(vetted, location)
     if vetted_https(nxt, _ARCHIVE_HOSTS) is None:
         return b""
-    return await _fetch(client, nxt, limit=limit, depth=depth + 1)
+    return await _fetch(client, nxt, limit=limit, depth=depth + 1, headers=headers, accept=accept)
 
 
 def _parse_day(value: str) -> date | None:
