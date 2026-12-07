@@ -159,11 +159,15 @@ def test_chunked_job_pauses_and_stops(tmp_path, monkeypatch):
     built = build(config)
     db.create_job("production:user:dev", "jobloop1", config, built.query, len(built.chunks), status="running")
 
+    seen = {"n": 0}
+
     async def collector(query: str):
-        assert "since:" in query
+        assert "since:" not in query
+        assert "until:" not in query
+        seen["n"] += 1
         return [
             {
-                "tweet_id": query[-2:].replace("-", ""),
+                "tweet_id": str(100 + seen["n"]),
                 "created_at": "2019-03-02T00:00:00+00:00",
                 "text": f"river {query}",
                 "conversation_id": "1",

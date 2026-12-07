@@ -50,7 +50,7 @@
         </label>
       </div>
 
-      <p class="section-label">Window</p>
+      <p class="section-label">Dates</p>
       <div class="grid-2">
         <label>Start
           <input class="field" type="date" x-model="form.date_start" @change="touchField()">
@@ -59,79 +59,117 @@
           <input class="field" type="date" x-model="form.date_end" @change="touchField()">
         </label>
       </div>
-      <label class="chunk-field">Chunk
-        <select class="field" x-model="form.chunk_size" @change="touchField()">
-          <option value="daily">Daily</option>
-          <option value="weekly">Weekly</option>
-          <option value="monthly">Monthly</option>
-        </select>
-      </label>
-      <p class="hint">Dates are UTC, the same clock X uses for since: and until:. Each window is one full-archive search.</p>
+      <p class="hint">UTC. X receives each window as start_time and end_time. Archives use the same dates.</p>
 
-      <p class="section-label">Place</p>
-      <div class="grid-3">
-        <label>Latitude
-          <input class="field" x-model="form.latitude" @input="touchField()" placeholder="41.8781" inputmode="decimal">
+      <p class="section-label">X</p>
+      <label class="check"><input type="checkbox" x-model="form.search_x" @change="touchField()"> Search X</label>
+      <div x-show="form.search_x">
+        <label class="chunk-field">Chunk
+          <select class="field" x-model="form.chunk_size" @change="touchField()">
+            <option value="daily">Daily</option>
+            <option value="weekly">Weekly</option>
+            <option value="monthly">Monthly</option>
+          </select>
         </label>
-        <label>Longitude
-          <input class="field" x-model="form.longitude" @input="touchField()" placeholder="-87.6298" inputmode="decimal">
-        </label>
-        <label>Radius
-          <input class="field" x-model="form.radius" @input="touchField()" placeholder="10" inputmode="decimal">
-        </label>
-      </div>
-      <label class="label" style="margin-top:0.45rem">Unit
-        <select class="field" x-model="form.radius_unit" @change="touchField()">
-          <option value="mi">miles</option>
-          <option value="km">kilometers</option>
-        </select>
-      </label>
-      <p class="hint">Matches posts that carry a place inside this radius. X accepts a radius under 25 miles. Pair coordinates with a place name in the keywords.</p>
-
-      <p class="section-label">Accounts</p>
-      <div class="stack">
         <label>From handles
           <input class="field" x-model="form.from_handles" @input="touchField()" placeholder="councilor_pell, mara_lin">
         </label>
-        <label>To handles
-          <input class="field" x-model="form.to_handles" @input="touchField()" placeholder="graywick_em">
-        </label>
-        <label>Mentioning
-          <input class="field" x-model="form.mention_handles" @input="touchField()" placeholder="sablegauge">
-        </label>
+        <label class="check"><input type="checkbox" x-model="form.exclude_retweets" @change="touchField()"> Exclude reposts</label>
+        <details class="more">
+          <summary>More X filters</summary>
+          <div class="stack">
+            <label>To handles
+              <input class="field" x-model="form.to_handles" @input="touchField()" placeholder="graywick_em">
+            </label>
+            <label>Mentioning
+              <input class="field" x-model="form.mention_handles" @input="touchField()" placeholder="sablegauge">
+            </label>
+          </div>
+          <div class="grid-3" style="margin-top:0.45rem">
+            <label>Latitude
+              <input class="field" x-model="form.latitude" @input="touchField()" placeholder="41.8781" inputmode="decimal">
+            </label>
+            <label>Longitude
+              <input class="field" x-model="form.longitude" @input="touchField()" placeholder="-87.6298" inputmode="decimal">
+            </label>
+            <label>Radius
+              <input class="field" x-model="form.radius" @input="touchField()" placeholder="10" inputmode="decimal">
+            </label>
+          </div>
+          <label class="label" style="margin-top:0.45rem">Unit
+            <select class="field" x-model="form.radius_unit" @change="touchField()">
+              <option value="mi">miles</option>
+              <option value="km">kilometers</option>
+            </select>
+          </label>
+          <p class="hint">Posts with a place inside this radius. X accepts a radius under 25 miles.</p>
+          <div class="checks">
+            <label class="check"><input type="checkbox" x-model="form.replies_only" @change="touchField()"> Replies only</label>
+            <label class="check"><input type="checkbox" x-model="form.has_media" @change="touchField()"> Has media</label>
+            <label class="check"><input type="checkbox" x-model="form.include_links" @change="touchField()"> Include links</label>
+          </div>
+        </details>
+        <div class="preview-head" style="margin-top:1.1rem">
+          <p class="section-label" style="margin:0">X query</p>
+          <button type="button" class="textbtn" @click="copyQuery()">Copy</button>
+        </div>
+        <textarea class="area" x-model="previewText" @input="onPreviewInput()" spellcheck="false" aria-label="X query"></textarea>
+        <p class="hint" x-show="useRaw">This edited query is what X will run. Dates stay in the date fields. <button type="button" class="textbtn" @click="resetPreview()">Reset to the fields</button></p>
+        <p class="hint" x-show="preview.chunks.length" x-text="preview.chunks.length + ' ' + form.chunk_size + ' windows'"></p>
+        <ul class="chunks">
+          <template x-for="chunk in preview.chunks.slice(0, 8)" :key="chunk.since">
+            <li x-text="chunk.label"></li>
+          </template>
+        </ul>
+        <p class="hint" x-show="preview.chunks.length > 8" x-text="'+ ' + (preview.chunks.length - 8) + ' more windows'"></p>
       </div>
 
-      <p class="section-label">Filters</p>
+      <p class="section-label">Archives</p>
       <div class="checks">
-        <label class="check"><input type="checkbox" x-model="form.exclude_retweets" @change="touchField()"> Exclude reposts <span class="hint">(-is:retweet). Quote posts can still appear.</span></label>
-        <label class="check"><input type="checkbox" x-model="form.replies_only" @change="touchField()"> Replies only</label>
-        <label class="check"><input type="checkbox" x-model="form.has_media" @change="touchField()"> Has media</label>
-        <label class="check"><input type="checkbox" x-model="form.include_links" @change="touchField()"> Include links</label>
+        <label class="check"><input type="checkbox" x-model="form.search_wayback" @change="touchField()"> Wayback Machine</label>
+        <label class="check"><input type="checkbox" x-model="form.search_commoncrawl" @change="touchField()"> Common Crawl</label>
+      </div>
+      <div x-show="form.search_wayback || form.search_commoncrawl">
+        <label>Handles
+          <textarea class="area" x-model="form.archive_handles" @input="touchField()" placeholder="Uses the X from-handles when this is empty" aria-label="Archive handles"></textarea>
+        </label>
+        <label>Keywords in archived pages
+          <input class="field" x-model="form.archive_keywords" @input="touchField()" placeholder="Uses the words above when this is empty">
+        </label>
+        <label class="check" x-show="form.search_wayback"><input type="checkbox" x-model="form.scan_html" @change="touchField()"> Scan archived HTML for those keywords</label>
+        <p class="hint">At most 12 handles. Crawl pages are not downloaded. The HTML scan opens at most five Wayback pages.</p>
       </div>
 
-      <div class="preview-head" style="margin-top:1.1rem">
-        <p class="section-label" style="margin:0">Live query</p>
-        <button type="button" class="textbtn" @click="copyQuery()">Copy</button>
+      <p class="section-label">Public records</p>
+      <div class="grid-2">
+        <label>Last name
+          <input class="field" x-model="form.record_last" @input="touchField()" placeholder="River" aria-label="Last name">
+        </label>
+        <label>First name
+          <input class="field" x-model="form.record_first" @input="touchField()" placeholder="Ada" aria-label="First name">
+        </label>
       </div>
-      <textarea class="area" x-model="previewText" @input="onPreviewInput()" spellcheck="false" aria-label="Query preview"></textarea>
-      <p class="hint" x-show="useRaw">This edited query is what will run. <button type="button" class="textbtn" @click="resetPreview()">Reset to the fields</button></p>
+      <div class="grid-2" style="margin-top:0.45rem">
+        <label>House number
+          <input class="field" x-model="form.record_house" @input="touchField()" placeholder="100" aria-label="House number">
+        </label>
+        <label>Street
+          <input class="field" x-model="form.record_street" @input="touchField()" placeholder="Main" aria-label="Street">
+        </label>
+      </div>
+      <p class="hint">A last name searches Peoria, Tazewell, Woodford, and McLean property, McLean cases, the Peoria warrant list, jail rosters, and the Illinois prison index. McLean cases need a first name.</p>
+
       <template x-if="showIssues">
         <div>
           <template x-for="item in preview.warnings" :key="item"><p class="issue warn" x-text="item"></p></template>
           <template x-for="item in preview.errors" :key="item"><p class="issue bad" x-text="item"></p></template>
         </div>
       </template>
-      <p class="hint" x-show="preview.chunks.length" x-text="preview.chunks.length + ' ' + form.chunk_size + ' windows'"></p>
-      <ul class="chunks">
-        <template x-for="chunk in preview.chunks.slice(0, 8)" :key="chunk.since">
-          <li x-text="chunk.label"></li>
-        </template>
-      </ul>
-      <p class="hint" x-show="preview.chunks.length > 8" x-text="'+ ' + (preview.chunks.length - 8) + ' more windows'"></p>
       <div style="margin-top:0.9rem">
-        <button class="btn primary" type="submit" :disabled="submitting || captureBusy()">Run this search</button>
+        <button class="btn primary" type="submit" :disabled="submitting || captureBusy()">Run selected searches</button>
       </div>
-      <p class="hint" x-show="!auth.signed_in">A real search waits for an X API bearer token. Set X_BEARER in systems.env. The sample corpus works without one.</p>
+      <p class="hint" x-text="runPlan()"></p>
+      <p class="hint" x-show="form.search_x && !auth.signed_in">X waits for a bearer token in X_BEARER. The sample corpus works without one.</p>
     </form>
 
     <section class="workspace">
@@ -152,11 +190,11 @@
 
         <template x-if="!activeId">
           <div class="empty">
-            <h2>Build a window, then narrow what came back.</h2>
+            <h2>One run can search every source you fill in.</h2>
             <ol>
-              <li>Describe the search. The query on the left is the exact string sent to the X API.</li>
-              <li>Vor splits the dates into daily, weekly, or monthly windows and reads each one from full-archive search.</li>
-              <li>Filter the capture locally, tag it, and pivot the handles into the public archives.</li>
+              <li>Words and dates are shared. Check X, Wayback, Common Crawl, or type a last name.</li>
+              <li>Run selected searches starts every checked or filled source together.</li>
+              <li>Posts land here. Archive hits and public records land on their tabs.</li>
             </ol>
             <button type="button" class="btn" @click="loadSample()">Open the Graywick sample</button>
             <p class="hint">The sample is a fictional 2019 flood. It is not from X. Use it to learn the filters before the X API token is set.</p>
@@ -315,20 +353,8 @@
             </div>
 
             <div x-show="tab === 'archive'" class="block">
-              <h2>Off-platform pivot</h2>
-              <p class="hint">Sweeps use the handles in this box, capped at 12, and the dates of this cut. Requests go to the Wayback Machine and Common Crawl’s public index. Crawl payloads are not downloaded. Keyword scan fetches at most five archived pages and looks for your words in the text.</p>
-              <label>Handles
-                <textarea class="area" x-model="handleDraft" @input="onHandleDraft()" aria-label="Handles to sweep"></textarea>
-              </label>
-              <p class="hint" x-show="handleCount > 12" x-text="handleCount + ' handles are in this cut. The sweep keeps the first 12 in the box.'"></p>
-              <label>Keywords to find in archived HTML
-                <input class="field" x-model="pivotKeywords" placeholder="sandbag, levee">
-              </label>
-              <label class="check" style="margin:0.5rem 0"><input type="checkbox" x-model="scanHtml"> Scan archived HTML for those keywords</label>
-              <div class="row-actions">
-                <button type="button" class="btn" @click="startSweep('wayback')">Sweep Wayback</button>
-                <button type="button" class="btn" @click="startSweep('commoncrawl')">Check Common Crawl</button>
-              </div>
+              <h2>Archives</h2>
+              <p class="hint">Hits from the Wayback and Common Crawl boxes checked on the left. Crawl payloads are not downloaded.</p>
               <template x-for="run in pivotRuns" :key="run.source">
                 <p class="status-line" x-text="run.source + ' · ' + run.status + (run.message ? ' · ' + run.message : '') + ' · ' + run.done + '/' + run.total"></p>
               </template>
@@ -359,26 +385,8 @@
 
             <div x-show="tab === 'records'" class="block">
               <h2>Public records</h2>
-              <p class="hint">Searches the official property pages for Peoria, Tazewell, Woodford, and McLean, McLean criminal and civil cases, the Peoria warrant list, the Tazewell and Woodford jail rosters, and the Illinois prison index. A new search replaces the record rows on this capture. The PDF also includes the posts and archive hits.</p>
-              <div class="grid-2">
-                <label>Last name
-                  <input class="field" x-model="recordLast" placeholder="River" aria-label="Last name">
-                </label>
-                <label>First name
-                  <input class="field" x-model="recordFirst" placeholder="Ada" aria-label="First name">
-                </label>
-              </div>
-              <div class="grid-2" style="margin-top:0.45rem">
-                <label>House number
-                  <input class="field" x-model="recordHouse" placeholder="100" aria-label="House number">
-                </label>
-                <label>Street
-                  <input class="field" x-model="recordStreet" placeholder="Main" aria-label="Street">
-                </label>
-              </div>
-              <p class="hint">McLean case search needs the first name. Court portals that ask for a human check, and paid deed sites, are listed afterward and are not bypassed.</p>
+              <p class="hint">Rows from the name and address on the left. A new run replaces these rows. The PDF also includes the posts and archive hits. Court portals that ask for a human check, and paid deed sites, are listed and are not bypassed.</p>
               <div class="row-actions">
-                <button type="button" class="btn" @click="startRecords()" :disabled="recordSearching">Search records</button>
                 <button type="button" class="btn" @click="exportFile('pdf')">PDF</button>
               </div>
               <p class="status-line" x-show="recordRun" x-text="recordLabel()"></p>

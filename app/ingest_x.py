@@ -27,6 +27,8 @@ from app.settings import (
     x_bearer,
 )
 
+_DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
 logger = logging.getLogger("vor.ingest")
 
 SEARCH_URL = "https://api.x.com/2/tweets/search/all"
@@ -202,7 +204,13 @@ async def _execute_job(job_id: str, owner_key: str, collector) -> None:
                 if collector is not None:
                     found = await collector(chunk.query)
                 else:
-                    found = await search_query(chunk.query, owner_key, job_id)
+                    found = await search_query(
+                        chunk.query,
+                        owner_key,
+                        job_id,
+                        start=chunk.since,
+                        end=chunk.until,
+                    )
             except (XAuthError, XPlanError) as exc:
                 db.update_job(
                     owner_key,
@@ -257,13 +265,21 @@ async def checkpoint(owner_key: str, job_id: str) -> str:
         return job["status"]
 
 
-async def search_query(query: str, owner_key: str, job_id: str) -> list[dict]:
+async def search_query(
+    query: str,
+    owner_key: str,
+    job_id: str,
+    *,
+    start: str = "",
+    end: str = "",
+) -> list[dict]:
     token = x_bearer()
     if not token:
         raise XAuthError("No X API bearer token yet. Set X_BEARER in systems.env.")
     prepared = to_api_query(query)
     if not prepared:
         return []
+    start_time, end_time = _window_times(start, end)
     captured: list[dict] = []
     seen: set[str] = set()
     page_token: str | None = None
@@ -272,7 +288,11 @@ async def search_query(query: str, owner_key: str, job_id: str) -> list[dict]:
             status = await checkpoint(owner_key, job_id)
             if status != "running":
                 break
-            payload = await _get_json(client, _params(prepared, page_token), token)
+            payload = await _get_json(
+                client,
+                _params(prepared, page_token, start_time, end_time),
+                token,
+            )
             message = api_error_message(payload)
             if message and not payload.get("data"):
                 raise RuntimeError(scrub(message))
@@ -319,7 +339,23 @@ async def _get_json(client: httpx.AsyncClient, params: dict, token: str) -> dict
         return payload
 
 
-def _params(query: str, page_token: str | None) -> dict[str, str]:
+def _window_times(start: str, end: str) -> tuple[str, str]:
+    """Inclusive start date and exclusive end date become API timestamps.
+
+    since: and until: are not available on this X product. end_time is
+    exclusive, which matches the window's until date.
+    """
+    if not _DAY.fullmatch(start or "") or not _DAY.fullmatch(end or ""):
+        return "", ""
+    return f"{start}T00:00:00Z", f"{end}T00:00:00Z"
+
+
+def _params(
+    query: str,
+    page_token: str | None,
+    start_time: str = "",
+    end_time: str = "",
+) -> dict[str, str]:
     params = {
         "query": query,
         "max_results": str(X_PAGE_SIZE),
@@ -329,6 +365,10 @@ def _params(query: str, page_token: str | None) -> dict[str, str]:
         "user.fields": _USER_FIELDS,
         "media.fields": _MEDIA_FIELDS,
     }
+    if start_time:
+        params["start_time"] = start_time
+    if end_time:
+        params["end_time"] = end_time
     if page_token:
         params["next_token"] = page_token
     return params

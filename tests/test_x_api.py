@@ -99,10 +99,21 @@ def test_search_pages_the_archive_and_hides_the_token(tmp_path, monkeypatch):
             return _Response(200, _page("102", "second", None))
 
     monkeypatch.setattr("app.ingest_x.httpx.AsyncClient", Client)
-    tweets = asyncio.run(search_query("river filter:media", "production:user:dev", "jobapi1"))
+    tweets = asyncio.run(
+        search_query(
+            "river until:2020-10-06 filter:media",
+            "production:user:dev",
+            "jobapi1",
+            start="2020-09-07",
+            end="2020-10-07",
+        )
+    )
     assert [tweet["tweet_id"] for tweet in tweets] == ["101", "102"]
     assert calls[0][0] == "https://api.x.com/2/tweets/search/all"
     assert calls[0][1]["query"] == "river has:media"
+    assert "until:" not in calls[0][1]["query"]
+    assert calls[0][1]["start_time"] == "2020-09-07T00:00:00Z"
+    assert calls[0][1]["end_time"] == "2020-10-07T00:00:00Z"
     assert "next_token" not in calls[0][1]
     assert calls[1][1]["next_token"] == "NEXT"
     assert calls[0][2]["Authorization"] == f"Bearer {token}"

@@ -318,23 +318,82 @@ async def create_job(request: Request, payload: dict) -> dict:
     built = build(config)
     if built.errors:
         raise HTTPException(status_code=400, detail=built.errors[0])
-    if not capture_allowed():
-        raise HTTPException(
-            status_code=409,
-            detail="Capture runs on a machine you host, with your own X API bearer token.",
-        )
-    if not session_summary(owner)["signed_in"]:
-        raise HTTPException(
-            status_code=409,
-            detail="No X API bearer token yet. Set X_BEARER in systems.env, or load the sample corpus.",
-        )
+    if config.get("search_x", True):
+        if not capture_allowed():
+            raise HTTPException(
+                status_code=409,
+                detail="Capture runs on a machine you host, with your own X API bearer token.",
+            )
+        if not session_summary(owner)["signed_in"]:
+            raise HTTPException(
+                status_code=409,
+                detail="No X API bearer token yet. Set X_BEARER in systems.env, or load the sample corpus.",
+            )
     job_id = secrets.token_hex(8)
     db.create_job(owner, job_id, config, built.query, len(built.chunks), status="running")
-    spawn(run_job(job_id, owner))
+    spawn(run_requested(job_id, owner))
     job = db.get_job(owner, job_id)
     if not job:
         raise HTTPException(status_code=500, detail="The search could not be saved.")
     return job
+
+
+
+async def run_requested(job_id: str, owner: str) -> None:
+    """Start every source the form asked for. They run together, not one at a time."""
+    job = db.get_job(owner, job_id)
+    if not job:
+        return
+    config = job.get("config") or {}
+    tasks: list[asyncio.Task] = []
+    if config.get("search_x", True):
+        tasks.append(asyncio.create_task(run_job(job_id, owner)))
+    else:
+        db.update_job(
+            owner,
+            job_id,
+            status="running",
+            chunks_total=0,
+            chunks_done=0,
+            current_label="X is off. The other sources are running.",
+        )
+    handles = handle_list((config.get("archive_handles") or "").strip() or config.get("from_handles") or "")
+    start = config.get("date_start") or ""
+    end = config.get("date_end") or ""
+    if config.get("search_wayback"):
+        keywords = parse_keywords(config.get("archive_keywords") or "")
+        if not keywords:
+            keywords = keywords_from_config(config)
+        tasks.append(
+            asyncio.create_task(
+                sweep_wayback(
+                    owner,
+                    job_id,
+                    handles,
+                    start,
+                    end,
+                    keywords,
+                    bool(config.get("scan_html")) and bool(keywords),
+                )
+            )
+        )
+    if config.get("search_commoncrawl"):
+        tasks.append(asyncio.create_task(sweep_commoncrawl(owner, job_id, handles, start, end)))
+    if (config.get("record_last") or "").strip():
+        parsed = parse_query(
+            {
+                "last": config.get("record_last") or "",
+                "first": config.get("record_first") or "",
+                "house": config.get("record_house") or "",
+                "street": config.get("record_street") or "",
+            }
+        )
+        if not isinstance(parsed, str):
+            tasks.append(asyncio.create_task(sweep_records(owner, job_id, parsed)))
+    if tasks:
+        await asyncio.gather(*tasks, return_exceptions=True)
+    if not config.get("search_x", True):
+        db.finish_if_running(owner, job_id, status="completed", current_label="Finished")
 
 
 @app.get("/api/jobs")

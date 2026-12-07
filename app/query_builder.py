@@ -1,8 +1,7 @@
 """Turn the search form into X query strings and date windows.
 
-`since:` is inclusive and `until:` is exclusive, matching X's operators.
-The end date on the form is the last day the user wants, so the final
-`until:` is the day after it.
+Date bounds are not written as since: or until:. This X product rejects
+those operators. Each window's dates travel as start_time and end_time.
 """
 
 from __future__ import annotations
@@ -110,28 +109,44 @@ def parse_config(payload: object) -> dict:
         "include_links": flag("include_links", False),
         "use_raw": flag("use_raw", False),
         "raw_query": text("raw_query", MAX_QUERY_CHARS),
+        "search_x": flag("search_x", True),
+        "search_wayback": flag("search_wayback", False),
+        "search_commoncrawl": flag("search_commoncrawl", False),
+        "archive_handles": text("archive_handles", 400),
+        "archive_keywords": text("archive_keywords", 300),
+        "scan_html": flag("scan_html", False),
+        "record_last": text("record_last", 80),
+        "record_first": text("record_first", 80),
+        "record_house": text("record_house", 12),
+        "record_street": text("record_street", 80),
     }
 
 
 def build(config: dict) -> BuiltQuery:
     warnings: list[str] = []
     errors: list[str] = []
+    search_x = bool(config.get("search_x", True))
+    search_wayback = bool(config.get("search_wayback"))
+    search_cc = bool(config.get("search_commoncrawl"))
     if config.get("use_raw") and config.get("raw_query"):
         base = _collapse(config["raw_query"])
-        warnings.append("Date fields replace any since: or until: in the edited query.")
+        warnings.append("Edited X text is kept. Dates are sent separately, not as since: or until:.")
     else:
         base, structured_warnings = _structured(config)
         warnings.extend(structured_warnings)
 
     start, end, date_errors = _dates(config.get("date_start", ""), config.get("date_end", ""))
-    errors.extend(date_errors)
+    needs_dates = search_x or search_wayback or search_cc
+    typed_dates = bool(config.get("date_start") or config.get("date_end"))
+    if needs_dates or typed_dates:
+        errors.extend(date_errors)
     stripped = _collapse(_SINCE_UNTIL.sub(" ", base))
-    if not _substantive(stripped):
-        errors.append("Add a keyword, phrase, place, or account.")
+    if search_x and not _substantive(stripped):
+        errors.append("Add a keyword, phrase, place, or account for X.")
 
     full = stripped
     chunks: list[Chunk] = []
-    if start and end and not date_errors:
+    if search_x and start and end and not date_errors:
         span = (end - start).days + 1
         if span > MAX_RANGE_DAYS:
             errors.append("That range is longer than 12 years. Shorten it.")
@@ -150,10 +165,10 @@ def build(config: dict) -> BuiltQuery:
                             since=since.isoformat(),
                             until=until.isoformat(),
                             label=_label(since, until),
-                            query=_with_dates(stripped, since, until),
+                            query=stripped,
                         )
                     )
-                full = _with_dates(stripped, start, end + timedelta(days=1))
+                full = stripped
 
     full = to_api_query(full)
     chunks = [
@@ -167,8 +182,42 @@ def build(config: dict) -> BuiltQuery:
         for chunk in chunks
     ]
 
-    if len(full) > MAX_QUERY_CHARS:
+    if search_x and len(full) > MAX_QUERY_CHARS:
         errors.append("The query is too long for X search. Shorten the keyword list.")
+
+    if search_wayback or search_cc:
+        handle_source = (config.get("archive_handles") or "").strip() or config.get("from_handles") or ""
+        handles, skipped = _handles(handle_source)
+        warnings.extend(skipped)
+        if not handles:
+            errors.append("Add handles for the archive sweep.")
+        keyword_text = (config.get("archive_keywords") or "").strip()
+        if config.get("scan_html") and search_wayback and not (keyword_text or keywords_from_config(config)):
+            warnings.append("The HTML scan needs keywords, so archived pages stay closed.")
+
+    record_last = (config.get("record_last") or "").strip()
+    record_bits = (
+        record_last,
+        (config.get("record_first") or "").strip(),
+        (config.get("record_house") or "").strip(),
+        (config.get("record_street") or "").strip(),
+    )
+    if any(record_bits):
+        from app.records import parse_query
+
+        parsed = parse_query(
+            {
+                "last": config.get("record_last") or "",
+                "first": config.get("record_first") or "",
+                "house": config.get("record_house") or "",
+                "street": config.get("record_street") or "",
+            }
+        )
+        if isinstance(parsed, str):
+            errors.append(parsed)
+
+    if not search_x and not search_wayback and not search_cc and not record_last:
+        errors.append("Check X or an archive, or enter a last name for public records.")
 
     return BuiltQuery(query=full, chunks=chunks, warnings=warnings, errors=errors, config=config)
 
@@ -387,8 +436,9 @@ def _add_months(value: date, months: int) -> date:
 
 
 def _with_dates(base: str, since: date, until_exclusive: date) -> str:
-    body = _collapse(_SINCE_UNTIL.sub(" ", base))
-    return _collapse(f"{body} since:{since.isoformat()} until:{until_exclusive.isoformat()}")
+    """Dates stay off the query string. since and until are kept for callers."""
+    del since, until_exclusive
+    return _collapse(_SINCE_UNTIL.sub(" ", base))
 
 
 def _label(since: date, until_exclusive: date) -> str:
@@ -401,8 +451,12 @@ def _label(since: date, until_exclusive: date) -> str:
 
 
 def to_api_query(query: str) -> str:
-    """Website operators become the ones full-archive search accepts."""
-    text = query or ""
+    """Website operators become the ones full-archive search accepts.
+
+    since: and until: are removed. This product rejects them. The caller
+    sends start_time and end_time instead.
+    """
+    text = _SINCE_UNTIL.sub(" ", query or "")
     for pattern, replacement in _WEB_OPERATORS:
         text = pattern.sub(replacement, text)
 

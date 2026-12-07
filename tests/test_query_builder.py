@@ -40,8 +40,9 @@ def test_structured_query_quotes_operators_and_groups_handles():
     assert "-giveaway" in built.query
     assert "-is:retweet" in built.query
     assert "has:media" in built.query
-    assert "since:2019-03-01" in built.query
-    assert "until:2019-03-21" in built.query
+    assert "since:" not in built.query
+    assert "until:" not in built.query
+    assert built.chunks[0].since == "2019-03-01"
     assert not built.errors
 
 
@@ -51,8 +52,8 @@ def test_weekly_windows_cover_each_day_once():
     for chunk in built.chunks:
         cursor = date.fromisoformat(chunk.since)
         until = date.fromisoformat(chunk.until)
-        assert f"since:{chunk.since}" in chunk.query
-        assert f"until:{chunk.until}" in chunk.query
+        assert "since:" not in chunk.query
+        assert "until:" not in chunk.query
         while cursor < until:
             assert cursor not in seen
             seen.add(cursor)
@@ -138,7 +139,10 @@ def test_raw_query_dates_are_replaced_per_window():
         )
     )
     assert "1999" not in built.query
-    assert built.chunks[0].query.endswith("since:2019-03-01 until:2019-03-02")
+    assert "since:" not in built.chunks[0].query
+    assert "until:" not in built.chunks[0].query
+    assert built.chunks[0].since == "2019-03-01"
+    assert built.chunks[0].until == "2019-03-02"
     assert "from:kept" in built.chunks[0].query
 
 
@@ -181,3 +185,36 @@ def test_ollama_host_cannot_leave_loopback(monkeypatch):
 def test_non_object_config_is_rejected():
     with pytest.raises(ValueError):
         parse_config(["nope"])
+
+
+def test_other_sources_run_without_an_x_query():
+    built = build(
+        parse_config(
+            {
+                "search_x": False,
+                "search_wayback": True,
+                "search_commoncrawl": True,
+                "archive_handles": "nasa",
+                "date_start": "2020-09-07",
+                "date_end": "2020-10-06",
+                "record_last": "River",
+                "record_first": "Ada",
+            }
+        )
+    )
+    assert built.errors == []
+    assert built.chunks == []
+
+
+def test_archive_without_handles_is_an_error():
+    built = build(
+        parse_config(
+            {
+                "search_x": False,
+                "search_wayback": True,
+                "date_start": "2020-09-07",
+                "date_end": "2020-10-06",
+            }
+        )
+    )
+    assert any("handles" in error for error in built.errors)

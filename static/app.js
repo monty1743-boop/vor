@@ -55,6 +55,16 @@ function defaultForm() {
     replies_only: false,
     has_media: false,
     include_links: false,
+    search_x: true,
+    search_wayback: false,
+    search_commoncrawl: false,
+    archive_handles: "",
+    archive_keywords: "",
+    scan_html: false,
+    record_last: "",
+    record_first: "",
+    record_house: "",
+    record_street: "",
   };
 }
 
@@ -279,6 +289,16 @@ function vor() {
       return this.jobs.some((job) => job.status === "running" || job.status === "paused");
     },
 
+    runPlan() {
+      const parts = [];
+      if (this.form.search_x) parts.push("X");
+      if (this.form.search_wayback) parts.push("Wayback");
+      if (this.form.search_commoncrawl) parts.push("Common Crawl");
+      if (String(this.form.record_last || "").trim()) parts.push("public records");
+      if (!parts.length) return "Check X or an archive, or enter a last name.";
+      return "This run starts " + parts.join(", ") + " together.";
+    },
+
     async runSearch() {
       this.showIssues = true;
       if (this.preview.errors && this.preview.errors.length) {
@@ -286,13 +306,20 @@ function vor() {
         return;
       }
       this.submitting = true;
+      this.sweeping = !!(this.form.search_wayback || this.form.search_commoncrawl);
+      this.recordSearching = !!String(this.form.record_last || "").trim();
       try {
         const job = await this.api("/api/jobs", { method: "POST", body: this.previewPayload() });
-        this.setBanner("Search started. Each date window is captured on its own.", "ok");
+        this.setBanner(this.runPlan(), "ok");
         this.pane = "results";
+        if (!this.form.search_x && this.recordSearching) this.tab = "records";
+        else if (!this.form.search_x && this.sweeping) this.tab = "archive";
+        else this.tab = "corpus";
         await this.refreshJobs();
         await this.selectJob(job.id);
       } catch (error) {
+        this.sweeping = false;
+        this.recordSearching = false;
         this.setBanner(error.message, "bad");
       } finally {
         this.submitting = false;
@@ -357,11 +384,9 @@ function vor() {
       this.sliderMoved = false;
       await this.refreshStatus();
       await this.loadResults();
-      if (this.tab === "archive") {
-        await this.refreshPivot();
-        await this.refreshDorks();
-      }
-      if (this.tab === "records") await this.refreshRecords();
+      await this.refreshPivot();
+      await this.refreshDorks();
+      await this.refreshRecords();
     },
 
     async refreshStatus() {
@@ -376,10 +401,12 @@ function vor() {
 
     async poll() {
       const busy = this.job && (this.job.status === "running" || this.job.status === "paused");
-      if (busy) {
+      if (busy || this.sweeping || this.recordSearching) {
         await this.refreshStatus();
         await this.refreshJobs();
         await this.loadResults({ silent: true });
+        if (busy || this.sweeping) await this.refreshPivot();
+        if (busy || this.recordSearching) await this.refreshRecords();
       }
       if (this.llm && this.llm.status === "running") await this.refreshLlm();
       if (this.sweeping) {
