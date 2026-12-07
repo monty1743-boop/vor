@@ -7,16 +7,23 @@ from app import db
 from app.records import (
     PROPERTY_ORIGINS,
     RecordQuery,
+    choose_snapshots,
+    parse_booking_rows,
     parse_court_rows,
     parse_idoc_rows,
+    parse_population_xls,
     parse_property_rows,
     parse_query,
     parse_roster_rows,
     parse_warrant_rows,
     planned_offices,
+    population_snapshots,
     sweep_records,
     vetted_record_url,
 )
+from datetime import date
+import io
+import xlwt
 
 
 def test_query_rejects_a_blank_or_odd_name():
@@ -86,76 +93,95 @@ def test_roster_parser_matches_a_table_row_and_a_comma_name():
     assert parse_roster_rows(plain, RecordQuery("River"))[0]["title"] == "RIVER, ADA"
 
 
-def test_sweep_drops_a_redirect_off_the_county_host(tmp_path, monkeypatch):
+def test_population_file_follows_the_search_dates():
+    html = """
+    <a href="/content/dam/sept-2020-prison-pop.xls">Prison Population on 09-30-20 Data Set</a>
+    <a href="/content/dam/dec-2020-prison-stock.xls">Prison Population on 12-31-20 Data Set</a>
+    <a href="https://evil.example/march.xls">Prison Population on 03-31-20 Data Set</a>
+    """
+    snaps = population_snapshots(html)
+    assert [item[0].isoformat() for item in snaps] == ["2020-09-30", "2020-12-31"]
+    chosen = choose_snapshots(snaps, date(2020, 9, 7), date(2020, 10, 6))
+    assert chosen == [(date(2020, 9, 30), "https://idoc.illinois.gov/content/dam/sept-2020-prison-pop.xls")]
+
+
+def test_population_sheet_keeps_the_named_person():
+    book = xlwt.Workbook()
+    sheet = book.add_sheet("Prison Pop")
+    sheet.write(5, 1, "IDOC #")
+    sheet.write(5, 2, "Name")
+    sheet.write(6, 1, "R00001")
+    sheet.write(6, 2, "RIVER, ADA")
+    sheet.write(7, 1, "R00002")
+    sheet.write(7, 2, "OTHER, QUINN")
+    buffer = io.BytesIO()
+    book.save(buffer)
+    rows = parse_population_xls(buffer.getvalue(), RecordQuery("River", "Ada"), date(2020, 9, 30))
+    assert rows == [{"title": "RIVER, ADA", "detail": "IDOC R00001, population on 2020-09-30"}]
+
+
+def test_booking_rows_use_the_search_dates():
+    html = """
+    <table><tr><td>09-15-2020</td><td>10:00</td><td>1</td><td>RIVER</td><td>ADA</td><td></td><td></td><td></td><td></td><td>THEFT</td></tr>
+    <tr><td>01-02-2019</td><td>10:00</td><td>2</td><td>RIVER</td><td>ADA</td><td></td><td></td><td></td><td></td><td>OLD</td></tr></table>
+    """
+    rows = parse_booking_rows(html, RecordQuery("River", "Ada"), date(2020, 9, 7), date(2020, 10, 6))
+    assert len(rows) == 1
+    assert "09-15-2020" in rows[0]["detail"]
+
+
+def test_sweep_links_the_captcha_offices_and_reads_the_exports(tmp_path, monkeypatch):
     monkeypatch.setenv("DB_PATH", str(tmp_path / "t.db"))
     db.init_db()
-    db.create_job("production:user:dev", "job-one", {}, "q", 1, status="completed")
+    db.create_job(
+        "production:user:dev",
+        "job-one",
+        {"date_start": "2020-09-07", "date_end": "2020-10-06"},
+        "q",
+        1,
+        status="completed",
+    )
+    book = xlwt.Workbook()
+    sheet = book.add_sheet("Prison Pop")
+    sheet.write(5, 1, "IDOC #")
+    sheet.write(5, 2, "Name")
+    sheet.write(6, 1, "R00001")
+    sheet.write(6, 2, "RIVER, ADA")
+    buffer = io.BytesIO()
+    book.save(buffer)
+    xls = buffer.getvalue()
     seen = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(request.url.host)
-        if request.url.host != "propertytax.peoriacounty.gov":
-            return httpx.Response(200, text="foreign")
-        if request.url.path == "/Search/":
-            return httpx.Response(200, text="ok", headers={"set-cookie": "ASP.NET_SessionId=abc; Path=/"})
-        if request.url.path.endswith("ExecuteParcelSearch"):
-            return httpx.Response(302, headers={"location": "https://evil.example/steal"})
-        return httpx.Response(404)
+        if request.url.host == "idoc.illinois.gov" and request.url.path.endswith(".html"):
+            body = '<a href="/content/dam/sept-2020-prison-pop.xls">Prison Population on 09-30-20 Data Set</a>'
+            return httpx.Response(200, text=body)
+        if request.url.host == "idoc.illinois.gov":
+            return httpx.Response(200, content=xls)
+        if request.url.host == "sheriff.tazewell-il.gov":
+            html = "<table><tr><td>09-15-2020</td><td></td><td>1</td><td>RIVER</td><td>ADA</td><td></td><td></td><td></td><td></td><td>THEFT</td></tr></table>"
+            return httpx.Response(200, text=html)
+        raise AssertionError(request.url)
 
     client = httpx.AsyncClient(transport=httpx.MockTransport(handler), follow_redirects=False)
-    asyncio.run(sweep_records("production:user:dev", "job-one", RecordQuery("River"), client=client, pause=0))
+    asyncio.run(
+        sweep_records(
+            "production:user:dev",
+            "job-one",
+            RecordQuery("River", "Ada"),
+            date_start="2020-09-07",
+            date_end="2020-10-06",
+            client=client,
+            pause=0,
+        )
+    )
     status = db.record_status("production:user:dev", "job-one")
     assert status["run"]["status"] == "completed"
-    assert "evil.example" not in seen
-    peoria = [hit for hit in status["hits"] if hit["office"] == "Peoria County property"]
-    assert peoria and all(hit["kind"] == "note" for hit in peoria)
-
-
-def test_sweep_stores_a_property_hit_and_a_mclean_case(tmp_path, monkeypatch):
-    monkeypatch.setenv("DB_PATH", str(tmp_path / "t.db"))
-    db.init_db()
-    db.create_job("production:user:dev", "job-one", {}, "q", 1, status="completed")
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        host = request.url.host
-        if host == "mcleanil.devnetwedge.com" and request.url.path == "/Search/Results":
-            body = {
-                "data": [
-                    {
-                        "full_names": "RIVER, ADA",
-                        "property_key_masked": "12-34-567",
-                        "address": "10 MAIN",
-                        "year": 2024,
-                        "property_type": "Parcel",
-                    }
-                ]
-            }
-            return httpx.Response(200, json=body)
-        if host == "mcleanil.devnetwedge.com" and request.url.path.endswith("ExecuteParcelSearch"):
-            return httpx.Response(302, headers={"location": "/Search/SearchResults"})
-        if host == "mcleanil.devnetwedge.com":
-            return httpx.Response(200, text="search")
-        if host == "publicaccess.mcleancountyil.gov" and request.method == "GET":
-            return httpx.Response(
-                200,
-                text='<input type="hidden" name="__VIEWSTATE" value="abc"><input name="btnSearch" value="Search">',
-            )
-        if host == "publicaccess.mcleancountyil.gov":
-            return httpx.Response(
-                200,
-                text='<table id="gvSearchResults"><tr><th></th><th>Name</th></tr><tr><td>2024CM1</td><td>RIVER, ADA</td><td>1981</td></tr></table>',
-            )
-        if host == "www.idoc.state.il.us":
-            return httpx.Response(200, text="Inmate NOT found")
-        if host == "www.peoriacounty.gov":
-            return httpx.Response(200, text="<div>no names</div>")
-        return httpx.Response(200, text="<table></table>")
-
-    client = httpx.AsyncClient(transport=httpx.MockTransport(handler), follow_redirects=False)
-    asyncio.run(sweep_records("production:user:dev", "job-one", RecordQuery("River", "Ada"), client=client, pause=0))
-    status = db.record_status("production:user:dev", "job-one")
-    titles = {hit["title"] for hit in status["hits"] if hit["kind"] == "hit"}
-    assert "RIVER, ADA" in titles
-    assert any(hit["office"] == "McLean County criminal cases" and hit["kind"] == "hit" for hit in status["hits"])
-    assert any(hit["office"] == "McLean County civil cases" and hit["kind"] == "hit" for hit in status["hits"])
-    assert status["run"]["status"] == "completed"
+    kinds = {(hit["office"], hit["kind"]) for hit in status["hits"]}
+    assert ("Peoria County property", "link") in kinds
+    assert ("McLean County criminal cases", "link") in kinds
+    assert any(hit["office"] == "Illinois prisons" and hit["kind"] == "hit" and hit["title"] == "RIVER, ADA" for hit in status["hits"])
+    assert any(hit["office"] == "Tazewell County custody" and "09-15-2020" in hit["detail"] for hit in status["hits"])
+    assert "propertytax.peoriacounty.gov" not in seen
+    assert "publicaccess.mcleancountyil.gov" not in seen

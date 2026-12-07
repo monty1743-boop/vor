@@ -157,7 +157,7 @@
           <input class="field" x-model="form.record_street" @input="touchField()" placeholder="Main" aria-label="Street">
         </label>
       </div>
-      <p class="hint">A last name searches Peoria, Tazewell, Woodford, and McLean property, McLean cases, the Peoria warrant list, jail rosters, and the Illinois prison index. McLean cases need a first name.</p>
+      <p class="hint">A last name, with the dates above, pulls the Illinois prison population file for that window and the Tazewell jail roster. The other offices are links you open yourself.</p>
 
       <template x-if="showIssues">
         <div>
@@ -210,6 +210,10 @@
               <span x-show="job.chunks_total"> · <span x-text="job.chunks_done"></span>/<span x-text="job.chunks_total"></span> windows · <span x-text="job.tweets_captured"></span> tweets</span>
             </p>
             <div class="progress" x-show="job.chunks_total"><span :style="'width:' + pct() + '%'"></span></div>
+            <p class="hint">
+              <a :href="pdfHref()">Download the PDF</a>
+              <span x-text="pdfHref()"></span>
+            </p>
             <p class="issue bad" x-show="job.error" x-text="job.error"></p>
             <p class="area" style="min-height:0; margin-top:0.6rem" x-text="job.query_text"></p>
             <div class="row-actions" style="margin-top:0.6rem">
@@ -385,7 +389,7 @@
 
             <div x-show="tab === 'records'" class="block">
               <h2>Public records</h2>
-              <p class="hint">Rows from the name and address on the left. A new run replaces these rows. The PDF also includes the posts and archive hits. Court portals that ask for a human check, and paid deed sites, are listed and are not bypassed.</p>
+              <p class="hint">Prison and jail rows come from the published files for these dates. Every other office is a link. Open it and prove you are human. The PDF includes the posts, archive text, and these rows.</p>
               <div class="row-actions">
                 <button type="button" class="btn" @click="exportFile('pdf')">PDF</button>
               </div>
@@ -394,11 +398,11 @@
                 <article class="hit">
                   <div class="hit-top">
                     <strong x-text="hit.office"></strong>
-                    <span class="when" x-text="hit.kind === 'note' ? 'not searched here' : 'match'"></span>
+                    <span class="when" x-text="hit.kind === 'hit' ? 'from the file' : 'open this search'"></span>
                   </div>
                   <p x-text="hit.title"></p>
                   <p class="snippet" x-show="hit.detail" x-text="hit.detail"></p>
-                  <a x-show="safeUrl(hit.url)" :href="safeUrl(hit.url)" target="_blank" rel="noreferrer">Open the office search</a>
+                  <a x-show="safeUrl(hit.url)" :href="safeUrl(hit.url)" target="_blank" rel="noreferrer" x-text="hit.kind === 'hit' ? 'Open the file' : 'Open the search'"></a>
                 </article>
               </template>
               <p class="hint" x-show="recordRun && recordHits.length === 0">No rows stored for this search yet.</p>

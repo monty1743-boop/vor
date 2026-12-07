@@ -1,7 +1,8 @@
-"""County and state public-record searches for one name.
+"""County and state public records for one name and a date window.
 
-Each request is built in this module. Redirects that leave the office's host
-are dropped. Human checks, captchas, and paid portals are not bypassed.
+Prison population files and the published jail roster are downloaded.
+Every other office is a link the person opens and completes themselves.
+Redirects that leave an allowed host are dropped.
 """
 
 from __future__ import annotations
@@ -10,6 +11,7 @@ import json
 import logging
 import re
 from dataclasses import dataclass
+from datetime import date
 from urllib.parse import urlencode, urljoin, urlsplit, urlunsplit
 
 import httpx
@@ -281,65 +283,279 @@ def parse_roster_rows(html: str, query: RecordQuery) -> list[dict]:
     return hits
 
 
+_POP_LINK = re.compile(
+    r'href="([^"]+\.xls)"[^>]*>\s*Prison Population on\s+(\d{2})-(\d{2})-(\d{2})',
+    re.I,
+)
+_BOOKED = re.compile(r"^(\d{2})-(\d{2})-(\d{4})$")
+_IDOC = "https://idoc.illinois.gov"
+_POP_PAGE = f"{_IDOC}/reportsandstatistics/prison-population-data-sets.html"
+_TAZEWELL_ROSTER = "https://sheriff.tazewell-il.gov/inmate-lookup-c/"
+_MAX_XLS = 12_000_000
+
+
+def population_snapshots(html: str) -> list[tuple[date, str]]:
+    found: list[tuple[date, str]] = []
+    for href, month, day, year in _POP_LINK.findall(html or ""):
+        yy = int(year)
+        full_year = 2000 + yy if yy < 80 else 1900 + yy
+        try:
+            stamp = date(full_year, int(month), int(day))
+        except ValueError:
+            continue
+        url = urljoin(_IDOC + "/", href)
+        if vetted_record_url(url, {"idoc.illinois.gov"}) is None:
+            continue
+        found.append((stamp, url))
+    found.sort()
+    return found
+
+
+def choose_snapshots(
+    snaps: list[tuple[date, str]],
+    start: date | None,
+    end: date | None,
+) -> list[tuple[date, str]]:
+    """At most the first and last published population file inside the window."""
+    if not snaps:
+        return []
+    if start and end:
+        inside = [item for item in snaps if start <= item[0] <= end]
+        if len(inside) > 2:
+            return [inside[0], inside[-1]]
+        if inside:
+            return inside
+        before = [item for item in snaps if item[0] <= end]
+        if before:
+            return [before[-1]]
+        return [snaps[0]]
+    return [snaps[-1]]
+
+
+def parse_population_xls(blob: bytes, query: RecordQuery, snapshot: date) -> list[dict]:
+    import xlrd
+
+    book = xlrd.open_workbook(file_contents=blob)
+    sheet = book.sheet_by_index(0)
+    header = None
+    name_col = id_col = None
+    for row_index in range(min(20, sheet.nrows)):
+        labels = [str(sheet.cell_value(row_index, col)).strip().lower() for col in range(sheet.ncols)]
+        if "name" in labels and "idoc #" in labels:
+            header = row_index
+            name_col = labels.index("name")
+            id_col = labels.index("idoc #")
+            break
+    if header is None or name_col is None or id_col is None:
+        return []
+    rows: list[dict] = []
+    for row_index in range(header + 1, sheet.nrows):
+        name = str(sheet.cell_value(row_index, name_col)).strip()
+        if not name or not _name_in(name, query):
+            continue
+        number = str(sheet.cell_value(row_index, id_col)).strip()
+        rows.append(
+            {
+                "title": name,
+                "detail": f"IDOC {number}, population on {snapshot.isoformat()}",
+            }
+        )
+        if len(rows) >= MAX_RECORD_HITS:
+            break
+    return rows
+
+
+def parse_booking_rows(
+    html: str,
+    query: RecordQuery,
+    start: date | None,
+    end: date | None,
+) -> list[dict]:
+    rows: list[dict] = []
+    for block in re.findall(r"<tr\b[^>]*>(.*?)</tr>", html or "", re.I | re.S):
+        cells = [_plain(cell) for cell in re.findall(r"<td\b[^>]*>(.*?)</td>", block, re.I | re.S)]
+        if len(cells) < 5:
+            continue
+        booked = _BOOKED.fullmatch(cells[0])
+        if not booked:
+            continue
+        try:
+            day = date(int(booked.group(3)), int(booked.group(1)), int(booked.group(2)))
+        except ValueError:
+            continue
+        if start and end and not start <= day <= end:
+            continue
+        title = f"{cells[3]}, {cells[4]}".strip(" ,")
+        if query.last and not _name_in(title, query):
+            continue
+        charge = cells[9] if len(cells) > 9 else ""
+        rows.append({"title": title, "detail": f"Booked {cells[0]}. {charge}".strip()})
+        if len(rows) >= MAX_RECORD_HITS:
+            break
+    return rows
+
+
+def manual_links(query: RecordQuery) -> list[dict]:
+    who = query.label()
+    note = f"Search {who}. Open the page and prove you are human."
+    links = [
+        {
+            "office": name,
+            "kind": "link",
+            "title": name,
+            "detail": note,
+            "url": f"{origin}/Search/",
+        }
+        for name, origin in PROPERTY_ORIGINS
+    ]
+    links.extend(
+        {
+            "office": name,
+            "kind": "link",
+            "title": name,
+            "detail": note,
+            "url": url,
+        }
+        for name, url in COURT_PAGES
+    )
+    links.append(
+        {
+            "office": "Peoria County warrants",
+            "kind": "link",
+            "title": "Peoria County warrants",
+            "detail": note,
+            "url": "https://www.peoriacounty.gov/Admin/FormCenter/Home/CustomViewPartial/48",
+        }
+    )
+    links.append(
+        {
+            "office": "Woodford County jail",
+            "kind": "link",
+            "title": "Woodford County jail",
+            "detail": "The jail publishes a search form, not a dated roster. Open it and prove you are human.",
+            "url": "http://inmates.bluhorse.com/default.aspx?ID=WCCF",
+        }
+    )
+    links.extend(
+        {
+            "office": name,
+            "kind": "link",
+            "title": name,
+            "detail": reason,
+            "url": url,
+        }
+        for name, url, reason in NOT_QUERIED
+        if name != "Woodford County jail"
+    )
+    return links
+
+
+def _window(date_start: str, date_end: str) -> tuple[date | None, date | None]:
+    def one(value: str) -> date | None:
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value or ""):
+            return None
+        try:
+            return date.fromisoformat(value)
+        except ValueError:
+            return None
+
+    return one(date_start), one(date_end)
+
+
 async def sweep_records(
     owner_key: str,
     job_id: str,
     query: RecordQuery,
     *,
+    date_start: str = "",
+    date_end: str = "",
     client: httpx.AsyncClient | None = None,
     pause: float = 0.35,
 ) -> None:
-    offices = _live_offices()
-    run_id = db.create_record_run(owner_key, job_id, query.label(), len(offices) + len(NOT_QUERIED))
+    links = manual_links(query)
+    start_day, end_day = _window(date_start, date_end)
+    run_id = db.create_record_run(owner_key, job_id, query.label(), len(links) + 2)
     if run_id is None:
         return
     own_client = client is None
     if client is None:
-        client = httpx.AsyncClient(timeout=httpx.Timeout(20.0), follow_redirects=False, headers={"User-Agent": _UA})
+        client = httpx.AsyncClient(timeout=httpx.Timeout(30.0), follow_redirects=False, headers={"User-Agent": _UA})
     found = 0
     try:
-        for index, (office, url, kind) in enumerate(offices):
-            if not db.get_job(owner_key, job_id):
-                db.update_record_run(run_id, status="error", message="The search was deleted.")
-                return
-            try:
-                rows = await _search_one(client, kind, url, query)
-            except Exception:
-                logger.exception("record source failed")
-                rows = None
-            if rows is None:
-                _note(owner_key, job_id, office, url, "That office did not answer.")
-            elif not rows and kind == "court" and not query.first:
-                _note(owner_key, job_id, office, url, "McLean case search needs a first name or initial.")
-            else:
-                found += len(rows)
-                link = f"{url}/Search/" if kind == "property" else url
-                if kind == "warrants":
-                    link = "https://www.peoriacounty.gov/FormCenter/CustomView/48"
-                for row in rows:
+        for link in links:
+            db.insert_record_hit(owner_key, job_id, link)
+        catalog = await _exchange(client, "GET", _POP_PAGE, {"idoc.illinois.gov"})
+        snaps = []
+        if catalog is not None and catalog.status_code == 200:
+            snaps = choose_snapshots(population_snapshots(catalog.text), start_day, end_day)
+        if not snaps:
+            _note(owner_key, job_id, "Illinois prisons", _POP_PAGE, "The population file list did not answer.")
+        for snapshot, url in snaps:
+            opened = await _exchange(client, "GET", url, {"idoc.illinois.gov"}, max_bytes=_MAX_XLS)
+            matches = []
+            if opened is not None and opened.status_code == 200 and opened.content[:4] != b"<htm":
+                try:
+                    matches = parse_population_xls(opened.content, query, snapshot)
+                except Exception:
+                    logger.exception("prison file could not be read")
+                    matches = []
+            if matches:
+                for row in matches:
                     db.insert_record_hit(
                         owner_key,
                         job_id,
                         {
-                            "office": office,
+                            "office": "Illinois prisons",
                             "kind": "hit",
                             "title": row["title"],
                             "detail": row["detail"],
-                            "url": link,
+                            "url": url,
                         },
                     )
-            db.update_record_run(run_id, done=index + 1)
-            if pause:
-                import asyncio
+                    found += 1
+            else:
+                _note(
+                    owner_key,
+                    job_id,
+                    "Illinois prisons",
+                    url,
+                    f"No {query.last} in the population file for {snapshot.isoformat()}.",
+                )
+        roster = await _exchange(client, "GET", _TAZEWELL_ROSTER, {"sheriff.tazewell-il.gov"})
+        bookings = []
+        if roster is not None and roster.status_code == 200:
+            bookings = parse_booking_rows(roster.text, query, start_day, end_day)
+        if bookings:
+            for row in bookings:
+                db.insert_record_hit(
+                    owner_key,
+                    job_id,
+                    {
+                        "office": "Tazewell County custody",
+                        "kind": "hit",
+                        "title": row["title"],
+                        "detail": row["detail"],
+                        "url": _TAZEWELL_ROSTER,
+                    },
+                )
+                found += 1
+        else:
+            _note(
+                owner_key,
+                job_id,
+                "Tazewell County custody",
+                _TAZEWELL_ROSTER,
+                "No booking in the published roster matched the name and dates.",
+            )
+        if pause:
+            import asyncio
 
-                await asyncio.sleep(pause)
-        for office, url, reason in NOT_QUERIED:
-            _note(owner_key, job_id, office, url, reason)
+            await asyncio.sleep(pause)
         db.update_record_run(
             run_id,
             status="completed",
-            done=len(offices) + len(NOT_QUERIED),
-            message=f"{found} matching rows. A human check or a paid portal was not bypassed.",
+            done=len(links) + 2,
+            message=f"{found} rows from the prison file and jail roster. Other offices are links.",
         )
     except Exception:
         logger.exception("record sweep failed")
@@ -496,13 +712,22 @@ async def _roster(client: httpx.AsyncClient, url: str, query: RecordQuery) -> li
     return parse_roster_rows(opened.text, query)
 
 
-async def _exchange(client: httpx.AsyncClient, method: str, url: str, hosts: set[str], **kwargs) -> httpx.Response | None:
+async def _exchange(
+    client: httpx.AsyncClient,
+    method: str,
+    url: str,
+    hosts: set[str],
+    *,
+    max_bytes: int | None = None,
+    **kwargs,
+) -> httpx.Response | None:
     current = vetted_record_url(url, hosts)
     if not current:
         return None
+    limit = max_bytes or MAX_RECORD_BYTES
     for _ in range(3):
         response = await client.request(method, current, **kwargs)
-        if len(response.content) > MAX_RECORD_BYTES:
+        if len(response.content) > limit:
             return None
         if response.status_code not in {301, 302, 303, 307, 308}:
             return response

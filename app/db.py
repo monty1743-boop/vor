@@ -797,7 +797,7 @@ def update_record_run(run_id: int, **fields) -> None:
 def insert_record_hit(owner_key: str, job_id: str, hit: dict) -> None:
     if not get_job(owner_key, job_id):
         return
-    kind = hit.get("kind") if hit.get("kind") in {"hit", "note"} else "hit"
+    kind = hit.get("kind") if hit.get("kind") in {"hit", "note", "link"} else "hit"
     with connection() as conn:
         conn.execute(
             """

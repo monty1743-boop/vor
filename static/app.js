@@ -25,6 +25,8 @@ const SAFE_HOSTS = new Set([
   "www.peoriacounty.gov",
   "publicaccess.mcleancountyil.gov",
   "www.idoc.state.il.us",
+  "idoc.illinois.gov",
+  "sheriff.tazewell-il.gov",
   "sheriff.tazewell-il.gov",
   "portal-ilpeoria.tylertech.cloud",
   "portal-iltazewell.tylertech.cloud",
@@ -389,13 +391,25 @@ function vor() {
       await this.refreshRecords();
     },
 
+    pdfHref() {
+      if (!this.activeId || typeof window === "undefined") return "";
+      const url = new URL(`/api/jobs/${this.activeId}/export`, window.location.origin);
+      url.searchParams.set("format", "pdf");
+      return url.toString();
+    },
+
     async refreshStatus() {
       if (!this.activeId) return;
+      const previous = this.job && this.job.status;
       try {
         this.job = await this.api(`/api/jobs/${this.activeId}/status`);
       } catch (error) {
         this.job = null;
         this.setBanner(error.message, "bad");
+        return;
+      }
+      if ((previous === "running" || previous === "paused") && this.job && this.job.status === "completed") {
+        this.setBanner("Search finished. The PDF link is under the status line.", "ok");
       }
     },
 

@@ -389,7 +389,11 @@ async def run_requested(job_id: str, owner: str) -> None:
             }
         )
         if not isinstance(parsed, str):
-            tasks.append(asyncio.create_task(sweep_records(owner, job_id, parsed)))
+            tasks.append(
+                asyncio.create_task(
+                    sweep_records(owner, job_id, parsed, date_start=start, date_end=end)
+                )
+            )
     if tasks:
         await asyncio.gather(*tasks, return_exceptions=True)
     if not config.get("search_x", True):
@@ -577,7 +581,7 @@ def _pdf_export(owner: str, job_id: str, filters: db.Filters) -> bytes:
     notes = [
         f"{hit['office']}: {hit['detail']} {hit['url']}".strip()
         for hit in records["hits"]
-        if hit.get("kind") == "note"
+        if hit.get("kind") != "hit"
     ]
     run = records.get("run") or {}
     return build_pdf(
