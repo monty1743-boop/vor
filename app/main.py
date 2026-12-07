@@ -19,13 +19,16 @@ from fastapi.staticfiles import StaticFiles
 
 from app import auth, db
 from app.demo_data import SAMPLE_CONFIG, sample_job_id, sample_tweets
-from app.ingest_playwright import capture_allowed, run_job, session_summary
+from app.ingest_x import capture_allowed, run_job, session_summary
 from app.llm_triage import ollama_ready, run_triage
+from app.pdf_export import build_pdf
 from app.pivot_wayback import parse_keywords, sweep_commoncrawl, sweep_wayback
+from app.records import parse_query, sweep_records
 from app.query_builder import build, external_dorks, keywords_from_config, parse_config
 from app.settings import (
     JOB_COOLDOWN_SECONDS,
     MAX_LLM_TWEETS,
+    MAX_PDF_TWEETS,
     MAX_RESULTS_LIMIT,
     MAX_WAYBACK_HANDLES,
     ROOT,
@@ -46,6 +49,7 @@ _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _tasks: set[asyncio.Task] = set()
 _last_job: dict[str, float] = {}
 _last_sweep: dict[str, float] = {}
+_last_records: dict[str, float] = {}
 
 
 @asynccontextmanager
@@ -317,12 +321,12 @@ async def create_job(request: Request, payload: dict) -> dict:
     if not capture_allowed():
         raise HTTPException(
             status_code=409,
-            detail="Capture runs on a machine you host, with your own X session.",
+            detail="Capture runs on a machine you host, with your own X API bearer token.",
         )
     if not session_summary(owner)["signed_in"]:
         raise HTTPException(
             status_code=409,
-            detail="No X session file yet. Add STRATA_X_SESSION in systems.env when you inject it, or load the sample corpus.",
+            detail="No X API bearer token yet. Set STRATA_X_BEARER in systems.env, or load the sample corpus.",
         )
     job_id = secrets.token_hex(8)
     db.create_job(owner, job_id, config, built.query, len(built.chunks), status="running")
@@ -349,7 +353,7 @@ def pause_job(job_id: str, request: Request) -> dict:
     job = require_job(owner, job_id)
     if job["status"] != "running":
         raise HTTPException(status_code=409, detail="That search is not running.")
-    db.update_job(owner, job_id, status="paused", current_label="Paused. It finishes the current scroll, then waits.")
+    db.update_job(owner, job_id, status="paused", current_label="Paused. It finishes the current page, then waits.")
     return require_job(owner, job_id)
 
 
@@ -434,8 +438,12 @@ def export(job_id: str, request: Request, format: str = "csv") -> Response:
         body = ("\ufeff" + buffer.getvalue()).encode("utf-8")
         media = "text/csv; charset=utf-8"
         filename = f"vor-{job_id}.csv"
+    elif format == "pdf":
+        body = _pdf_export(owner, job_id, filters)
+        media = "application/pdf"
+        filename = f"vor-{job_id}.pdf"
     else:
-        raise HTTPException(status_code=400, detail="Export format must be csv, jsonl, or handles.")
+        raise HTTPException(status_code=400, detail="Export format must be csv, jsonl, handles, or pdf.")
     return Response(
         content=body,
         media_type=media,
@@ -485,6 +493,66 @@ def llm_status(job_id: str, request: Request) -> dict:
 async def llm_health(request: Request) -> dict:
     owner_from(request)
     return {"ok": await ollama_ready(), "configured": ollama_enabled()}
+
+
+def _pdf_export(owner: str, job_id: str, filters: db.Filters) -> bytes:
+    job = db.get_job(owner, job_id) or {}
+    tweets = db.query_tweets(owner, job_id, filters, export=True)["tweets"]
+    shown = tweets[:MAX_PDF_TWEETS]
+    posts = [
+        f"@{row.get('user_handle') or ''} {row.get('created_at') or ''}: {row.get('text') or ''}"
+        for row in shown
+    ]
+    if len(tweets) > len(shown):
+        posts.append(f"{len(tweets) - len(shown)} more posts are in this cut and were left out of the PDF.")
+    archives = [
+        f"{hit.get('source') or ''} @{hit.get('handle') or ''} {hit.get('archive_url') or ''} {hit.get('snippet') or ''}".strip()
+        for hit in db.archive_status(owner, job_id)["hits"]
+    ]
+    records = db.record_status(owner, job_id)
+    hits = [
+        f"{hit['office']}: {hit['title']}. {hit['detail']} {hit['url']}".strip()
+        for hit in records["hits"]
+        if hit.get("kind") == "hit"
+    ]
+    notes = [
+        f"{hit['office']}: {hit['detail']} {hit['url']}".strip()
+        for hit in records["hits"]
+        if hit.get("kind") == "note"
+    ]
+    run = records.get("run") or {}
+    return build_pdf(
+        f"Vor {job_id}",
+        [
+            ("Capture", [job.get("query_text") or "", run.get("query_text") or ""]),
+            ("Posts", posts),
+            ("Archives", archives),
+            ("Public records", hits),
+            ("Offices not searched automatically", notes),
+        ],
+    )
+
+
+@app.post("/api/jobs/{job_id}/records")
+async def records_search(job_id: str, request: Request, payload: dict) -> dict:
+    owner = owner_from(request)
+    require_job(owner, job_id)
+    parsed = parse_query(payload if isinstance(payload, dict) else {})
+    if isinstance(parsed, str):
+        raise HTTPException(status_code=400, detail=parsed)
+    if db.record_busy(owner):
+        raise HTTPException(status_code=409, detail="A records search is already running.")
+    if not cooled(_last_records, owner, SWEEP_COOLDOWN_SECONDS):
+        raise HTTPException(status_code=429, detail="Wait a moment before searching records again.")
+    spawn(sweep_records(owner, job_id, parsed))
+    return {"status": "running", "query": parsed.label()}
+
+
+@app.get("/api/jobs/{job_id}/records/status")
+def records_status(job_id: str, request: Request) -> dict:
+    owner = owner_from(request)
+    require_job(owner, job_id)
+    return db.record_status(owner, job_id)
 
 
 @app.post("/api/jobs/{job_id}/pivot/wayback")

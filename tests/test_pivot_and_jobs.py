@@ -4,7 +4,7 @@ import json
 import httpx
 
 from app import db
-from app.ingest_playwright import run_job
+from app.ingest_x import run_job
 from app.llm_triage import lexical_score
 from app.pivot_wayback import (
     canonical_status_url,

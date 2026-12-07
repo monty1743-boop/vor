@@ -4,27 +4,22 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     PIP_NO_CACHE_DIR=1 \
-    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
     STRATA_IN_DOCKER=1 \
     STRATA_DATA_DIR=/data \
     HOME=/home/vor
 
-# Playwright's driver is a Node binary that needs libatomic before
-# `playwright install --with-deps` can start and install Chromium.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates libatomic1 \
+    && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
 COPY requirements.txt .
 RUN pip install -r requirements.txt \
-    && playwright install --with-deps chromium \
-    && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10001 vor \
     && useradd --uid 10001 --gid 10001 --create-home --shell /usr/sbin/nologin vor \
     && mkdir -p /data \
-    && chown -R vor:vor /data /ms-playwright /home/vor
+    && chown -R vor:vor /data /home/vor
 
 COPY --chown=vor:vor app ./app
 COPY --chown=vor:vor static ./static

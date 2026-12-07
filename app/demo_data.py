@@ -1,4 +1,4 @@
-"""A fictional river-town corpus so the workspace works before any X session exists.
+"""A fictional river-town corpus so the workspace works before an X API token is set.
 
 Nothing here was captured from X. Handles and people are invented.
 """

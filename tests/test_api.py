@@ -50,18 +50,25 @@ def test_sample_corpus_filters_export_and_dorks(client):
     assert "levee" in body["query"]
     assert len(body["chunks"]) == 2
 
+    pdf = client.get(f"/api/jobs/{job_id}/export", params={"format": "pdf", "q": "sandbag"})
+    assert pdf.status_code == 200
+    assert pdf.content.startswith(b"%PDF")
+    assert b"sandbag" in pdf.content.lower() or b"Sandbag" in pdf.content
+
+    missing_name = client.post(f"/api/jobs/{job_id}/records", json={"last": " "})
+    assert missing_name.status_code == 400
+
     dorks = client.get(f"/api/jobs/{job_id}/dorks", params={"q": "sandbag"})
     assert dorks.status_code == 200
     assert dorks.json()["links"]
     assert all(link["url"].startswith("https://") for link in dorks.json()["links"])
 
 
-def test_x_session_comes_from_the_env_path(tmp_path, monkeypatch):
+def test_x_bearer_comes_from_the_env_and_stays_off_the_response(tmp_path, monkeypatch):
     monkeypatch.setenv("STRATA_DB", str(tmp_path / "s.db"))
     monkeypatch.setenv("STRATA_DATA_DIR", str(tmp_path))
-    session = tmp_path / "injected.json"
-    session.write_text('{"cookies":[{"name":"auth_token","value":"secret"}]}', encoding="utf-8")
-    monkeypatch.setenv("STRATA_X_SESSION", str(session))
+    token = "x" * 48
+    monkeypatch.setenv("STRATA_X_BEARER", token)
     from fastapi.testclient import TestClient
     from app.main import app
 
@@ -71,8 +78,8 @@ def test_x_session_comes_from_the_env_path(tmp_path, monkeypatch):
         body = status.json()
         assert body["signed_in"] is True
         assert body["configured"] is True
-        assert "secret" not in status.text
-        assert str(session) not in status.text
+        assert token not in status.text
+        assert "bearer" not in status.text.lower()
 
 
 def test_sweep_requires_handles_and_model_names_are_tight(client):

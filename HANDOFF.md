@@ -29,32 +29,32 @@ Copy `systems.env.example`. Empty values are the starting point.
 
 | Name | Inject later |
 | --- | --- |
-| `STRATA_X_SESSION` | Absolute path to a Playwright storage state (`cookies` includes `auth_token`) |
+| `STRATA_X_BEARER` | App-only bearer token for `https://api.x.com/2/tweets/search/all` |
 | `OLLAMA_HOST` | `http://host.docker.internal:11434` when Ollama is on the host |
 | `OLLAMA_MODEL` | Model name |
 
 Add new systems as new names in this file. Do not add a login form for them. Do not commit `systems.env`.
 
-Inside Docker, an empty `STRATA_X_SESSION` means the file `/data/x_session.json` (the `./data` volume). Drop the storage state there, or set the env var to another mounted path, then restart.
+An empty `STRATA_X_BEARER` means capture waits. The token needs a plan that includes full-archive search. Restart after you set it.
 
 ## Where state lives
 
 | Path | Contents |
 | --- | --- |
 | `data/search_app.db` | Jobs, tweets, scores, archive hits |
-| `data/x_session.json` | X cookies, when you inject them |
 
-Never commit `data/`, `systems.env`, or `x_session.json`.
+Never commit `data/` or `systems.env`.
 
 ## Security invariants
 
 - No login screen and no access-token cookie. The desk is local.
 - Keep the port on `127.0.0.1`.
 - Keep archive fetches on `web.archive.org` and `index.commoncrawl.org` only. Do not follow redirects off those hosts.
+- Keep public-record fetches on the hosts built in `app/records.py`. Do not follow a redirect off that host. Do not bypass a human check, a captcha, or a paid portal.
+- Keep X search on `https://api.x.com/2/tweets/search/all` only. Do not follow redirects off that host. A request cannot set the bearer token.
 - Keep Ollama on the allowlist in `app/settings.py`. A request cannot set the host. An empty `OLLAMA_HOST` means the model is not configured.
 - The process that serves traffic is user `vor` (uid 10001), with a read-only root filesystem. The entrypoint is root only to `chown` `/data`, then it drops privileges.
-- Inside the container, Chromium uses `--no-sandbox` because capabilities are dropped. Do not copy that flag into a host run.
-- Do not log `systems.env` or the session file.
+- Do not log `systems.env` or the bearer token.
 
 ## Tests
 

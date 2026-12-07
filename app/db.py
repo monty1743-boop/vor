@@ -131,6 +131,26 @@ CREATE TABLE IF NOT EXISTS archive_hits (
     snippet TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_hits_job ON archive_hits(job_id, source);
+CREATE TABLE IF NOT EXISTS record_runs (
+    id INTEGER PRIMARY KEY,
+    job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+    query_text TEXT NOT NULL,
+    status TEXT NOT NULL,
+    total INTEGER NOT NULL DEFAULT 0,
+    done INTEGER NOT NULL DEFAULT 0,
+    message TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS record_hits (
+    id INTEGER PRIMARY KEY,
+    job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+    office TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL,
+    detail TEXT NOT NULL,
+    url TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_record_hits_job ON record_hits(job_id, kind);
 """
 
 _JOB_FIELDS = {
@@ -221,6 +241,9 @@ def recover_interrupted() -> None:
         )
         conn.execute(
             "UPDATE archive_runs SET status='error', message='The server stopped during this sweep.' WHERE status='running'"
+        )
+        conn.execute(
+            "UPDATE record_runs SET status='error', message='The server stopped during this sweep.' WHERE status='running'"
         )
 
 
@@ -728,6 +751,98 @@ def archive_status(owner_key: str, job_id: str) -> dict:
             (job_id,),
         ).fetchall()
     return {"runs": [dict(row) for row in runs], "hits": [dict(row) for row in hits]}
+
+
+def record_busy(owner_key: str) -> bool:
+    with connection() as conn:
+        row = conn.execute(
+            """
+            SELECT 1
+              FROM record_runs r JOIN jobs j ON j.id = r.job_id
+             WHERE j.owner_key = ? AND r.status = 'running'
+             LIMIT 1
+            """,
+            (owner_key,),
+        ).fetchone()
+    return row is not None
+
+
+def create_record_run(owner_key: str, job_id: str, query_text: str, total: int) -> int | None:
+    if not get_job(owner_key, job_id):
+        return None
+    with connection() as conn:
+        conn.execute("DELETE FROM record_hits WHERE job_id = ?", (job_id,))
+        cur = conn.execute(
+            """
+            INSERT INTO record_runs (job_id, query_text, status, total, done, message, created_at)
+            VALUES (?, ?, 'running', ?, 0, '', ?)
+            """,
+            (job_id, query_text[:200], total, now()),
+        )
+        return int(cur.lastrowid)
+
+
+def update_record_run(run_id: int, **fields) -> None:
+    allowed = {"status", "done", "message", "total"}
+    if set(fields) - allowed:
+        raise ValueError("Unknown record field.")
+    assignments = ", ".join(f"{key} = ?" for key in fields)
+    with connection() as conn:
+        conn.execute(
+            f"UPDATE record_runs SET {assignments} WHERE id = ?",
+            [*fields.values(), run_id],
+        )
+
+
+def insert_record_hit(owner_key: str, job_id: str, hit: dict) -> None:
+    if not get_job(owner_key, job_id):
+        return
+    kind = hit.get("kind") if hit.get("kind") in {"hit", "note"} else "hit"
+    with connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO record_hits (job_id, office, kind, title, detail, url)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                job_id,
+                (hit.get("office") or "")[:120],
+                kind,
+                (hit.get("title") or "")[:200],
+                (hit.get("detail") or "")[:500],
+                (hit.get("url") or "")[:400],
+            ),
+        )
+
+
+def record_status(owner_key: str, job_id: str) -> dict:
+    if not get_job(owner_key, job_id):
+        return {"run": None, "hits": []}
+    with connection() as conn:
+        run = conn.execute(
+            """
+            SELECT query_text, status, total, done, message, created_at
+              FROM record_runs
+             WHERE job_id = ?
+             ORDER BY id DESC
+             LIMIT 1
+            """,
+            (job_id,),
+        ).fetchone()
+        hits = conn.execute(
+            """
+            SELECT office, kind, title, detail, url
+              FROM record_hits
+             WHERE job_id = ?
+             ORDER BY id
+             LIMIT 400
+            """,
+            (job_id,),
+        ).fetchall()
+    return {
+        "run": dict(run) if run else None,
+        "hits": [dict(row) for row in hits],
+    }
 
 
 def fts_match(q: str) -> str:

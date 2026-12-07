@@ -18,6 +18,21 @@ const SAFE_HOSTS = new Set([
   "www.google.com",
   "www.bing.com",
   "yandex.com",
+  "propertytax.peoriacounty.gov",
+  "tazewellil.devnetwedge.com",
+  "woodfordil.devnetwedge.com",
+  "mcleanil.devnetwedge.com",
+  "www.peoriacounty.gov",
+  "publicaccess.mcleancountyil.gov",
+  "www.idoc.state.il.us",
+  "sheriff.tazewell-il.gov",
+  "portal-ilpeoria.tylertech.cloud",
+  "portal-iltazewell.tylertech.cloud",
+  "www.woodford-county.org",
+  "apps.ilsos.gov",
+  "sor.isp.illinois.gov",
+  "online-dfpr.micropact.com",
+  "www.mcleancountyil.gov",
 ]);
 
 function defaultForm() {
@@ -114,6 +129,13 @@ function vor() {
     hits: [],
     pivotRuns: [],
     sweeping: false,
+    recordLast: "",
+    recordFirst: "",
+    recordHouse: "",
+    recordStreet: "",
+    recordSearching: false,
+    recordRun: null,
+    recordHits: [],
     dorks: [],
     originMs: 0,
     spanDays: 0,
@@ -339,6 +361,7 @@ function vor() {
         await this.refreshPivot();
         await this.refreshDorks();
       }
+      if (this.tab === "records") await this.refreshRecords();
     },
 
     async refreshStatus() {
@@ -362,6 +385,10 @@ function vor() {
       if (this.sweeping) {
         await this.refreshPivot();
         if (!this.pivotRuns.some((run) => run.status === "running")) this.sweeping = false;
+      }
+      if (this.recordSearching) {
+        await this.refreshRecords();
+        if (!this.recordRun || this.recordRun.status !== "running") this.recordSearching = false;
       }
     },
 
@@ -520,6 +547,7 @@ function vor() {
     safeUrl(url) {
       try {
         const parsed = new URL(url);
+        if (parsed.protocol === "http:" && parsed.hostname === "inmates.bluhorse.com") return url;
         if (parsed.protocol !== "https:") return "";
         return SAFE_HOSTS.has(parsed.hostname) ? url : "";
       } catch {
@@ -639,6 +667,7 @@ function vor() {
         await this.refreshPivot();
         await this.refreshDorks();
       }
+      if (tab === "records" && this.activeId) await this.refreshRecords();
     },
 
     onHandleDraft() {
@@ -673,6 +702,43 @@ function vor() {
         const data = await this.api(`/api/jobs/${this.activeId}/pivot/status`);
         this.pivotRuns = data.runs || [];
         this.hits = data.hits || [];
+      } catch (error) {
+        this.setBanner(error.message, "bad");
+      }
+    },
+
+    async startRecords() {
+      this.recordSearching = true;
+      this.banner = "";
+      try {
+        await this.api(`/api/jobs/${this.activeId}/records`, {
+          method: "POST",
+          body: {
+            last: this.recordLast,
+            first: this.recordFirst,
+            house: this.recordHouse,
+            street: this.recordStreet,
+          },
+        });
+        await this.refreshRecords();
+      } catch (error) {
+        this.recordSearching = false;
+        this.setBanner(error.message, "bad");
+      }
+    },
+
+    recordLabel() {
+      if (!this.recordRun) return "";
+      const message = this.recordRun.message ? ` · ${this.recordRun.message}` : "";
+      return `${this.recordRun.status} · ${this.recordRun.query_text || ""} · ${this.recordRun.done || 0}/${this.recordRun.total || 0}${message}`;
+    },
+
+    async refreshRecords() {
+      if (!this.activeId) return;
+      try {
+        const data = await this.api(`/api/jobs/${this.activeId}/records/status`);
+        this.recordRun = data.run;
+        this.recordHits = data.hits || [];
       } catch (error) {
         this.setBanner(error.message, "bad");
       }

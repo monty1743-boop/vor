@@ -22,7 +22,7 @@
       </div>
     </div>
     <div class="top-actions">
-      <p class="viewer" x-text="auth.signed_in ? 'X session ready' : 'X session not configured'"></p>
+      <p class="viewer" x-text="auth.signed_in ? 'X API ready' : 'X API not configured'"></p>
       <button type="button" class="btn small" @click="loadSample()" :disabled="seeding">Load Graywick sample</button>
     </div>
   </header>
@@ -66,7 +66,7 @@
           <option value="monthly">Monthly</option>
         </select>
       </label>
-      <p class="hint">Dates are UTC, the same clock X uses for since: and until:. Each window is one Latest search, so a long range does not die at the scroll limit.</p>
+      <p class="hint">Dates are UTC, the same clock X uses for since: and until:. Each window is one full-archive search.</p>
 
       <p class="section-label">Place</p>
       <div class="grid-3">
@@ -86,7 +86,7 @@
           <option value="km">kilometers</option>
         </select>
       </label>
-      <p class="hint">X's geocode operator is unreliable. Pair coordinates with a place name in the keywords.</p>
+      <p class="hint">Matches posts that carry a place inside this radius. X accepts a radius under 25 miles. Pair coordinates with a place name in the keywords.</p>
 
       <p class="section-label">Accounts</p>
       <div class="stack">
@@ -103,7 +103,7 @@
 
       <p class="section-label">Filters</p>
       <div class="checks">
-        <label class="check"><input type="checkbox" x-model="form.exclude_retweets" @change="touchField()"> Exclude reposts <span class="hint">(-filter:nativeretweets). Quote posts can still appear.</span></label>
+        <label class="check"><input type="checkbox" x-model="form.exclude_retweets" @change="touchField()"> Exclude reposts <span class="hint">(-is:retweet). Quote posts can still appear.</span></label>
         <label class="check"><input type="checkbox" x-model="form.replies_only" @change="touchField()"> Replies only</label>
         <label class="check"><input type="checkbox" x-model="form.has_media" @change="touchField()"> Has media</label>
         <label class="check"><input type="checkbox" x-model="form.include_links" @change="touchField()"> Include links</label>
@@ -131,7 +131,7 @@
       <div style="margin-top:0.9rem">
         <button class="btn primary" type="submit" :disabled="submitting || captureBusy()">Run this search</button>
       </div>
-      <p class="hint" x-show="!auth.signed_in">A real search waits for an X session file. Set STRATA_X_SESSION in systems.env when you inject it. The sample corpus works without one.</p>
+      <p class="hint" x-show="!auth.signed_in">A real search waits for an X API bearer token. Set STRATA_X_BEARER in systems.env. The sample corpus works without one.</p>
     </form>
 
     <section class="workspace">
@@ -154,12 +154,12 @@
           <div class="empty">
             <h2>Build a window, then narrow what came back.</h2>
             <ol>
-              <li>Describe the search. The query on the left is the exact string X will see.</li>
-              <li>Vor splits the dates into daily, weekly, or monthly windows and reads each Latest timeline.</li>
+              <li>Describe the search. The query on the left is the exact string sent to the X API.</li>
+              <li>Vor splits the dates into daily, weekly, or monthly windows and reads each one from full-archive search.</li>
               <li>Filter the capture locally, tag it, and pivot the handles into the public archives.</li>
             </ol>
             <button type="button" class="btn" @click="loadSample()">Open the Graywick sample</button>
-            <p class="hint">The sample is a fictional 2019 flood. It is not from X. Use it to learn the filters before you sign in.</p>
+            <p class="hint">The sample is a fictional 2019 flood. It is not from X. Use it to learn the filters before the X API token is set.</p>
           </div>
         </template>
 
@@ -186,6 +186,7 @@
             <div class="tabs" role="tablist">
               <button type="button" class="btn small" :class="{ 'is-on': tab === 'corpus' }" @click="showTab('corpus')">Corpus</button>
               <button type="button" class="btn small" :class="{ 'is-on': tab === 'archive' }" @click="showTab('archive')">Archives</button>
+              <button type="button" class="btn small" :class="{ 'is-on': tab === 'records' }" @click="showTab('records')">Records</button>
             </div>
 
             <div x-show="tab === 'corpus'">
@@ -246,6 +247,7 @@
                   <button type="button" class="btn small" @click="exportFile('csv')">CSV</button>
                   <button type="button" class="btn small" @click="exportFile('jsonl')">JSONL</button>
                   <button type="button" class="btn small" @click="exportFile('handles')">handles.txt</button>
+                  <button type="button" class="btn small" @click="exportFile('pdf')">PDF</button>
                 </div>
               </div>
 
@@ -353,6 +355,45 @@
                   </a>
                 </template>
               </div>
+            </div>
+
+            <div x-show="tab === 'records'" class="block">
+              <h2>Public records</h2>
+              <p class="hint">Searches the official property pages for Peoria, Tazewell, Woodford, and McLean, McLean criminal and civil cases, the Peoria warrant list, the Tazewell and Woodford jail rosters, and the Illinois prison index. A new search replaces the record rows on this capture. The PDF also includes the posts and archive hits.</p>
+              <div class="grid-2">
+                <label>Last name
+                  <input class="field" x-model="recordLast" placeholder="River" aria-label="Last name">
+                </label>
+                <label>First name
+                  <input class="field" x-model="recordFirst" placeholder="Ada" aria-label="First name">
+                </label>
+              </div>
+              <div class="grid-2" style="margin-top:0.45rem">
+                <label>House number
+                  <input class="field" x-model="recordHouse" placeholder="100" aria-label="House number">
+                </label>
+                <label>Street
+                  <input class="field" x-model="recordStreet" placeholder="Main" aria-label="Street">
+                </label>
+              </div>
+              <p class="hint">McLean case search needs the first name. Court portals that ask for a human check, and paid deed sites, are listed afterward and are not bypassed.</p>
+              <div class="row-actions">
+                <button type="button" class="btn" @click="startRecords()" :disabled="recordSearching">Search records</button>
+                <button type="button" class="btn" @click="exportFile('pdf')">PDF</button>
+              </div>
+              <p class="status-line" x-show="recordRun" x-text="recordLabel()"></p>
+              <template x-for="(hit, index) in recordHits" :key="hit.office + hit.title + index">
+                <article class="hit">
+                  <div class="hit-top">
+                    <strong x-text="hit.office"></strong>
+                    <span class="when" x-text="hit.kind === 'note' ? 'not searched here' : 'match'"></span>
+                  </div>
+                  <p x-text="hit.title"></p>
+                  <p class="snippet" x-show="hit.detail" x-text="hit.detail"></p>
+                  <a x-show="safeUrl(hit.url)" :href="safeUrl(hit.url)" target="_blank" rel="noreferrer">Open the office search</a>
+                </article>
+              </template>
+              <p class="hint" x-show="recordRun && recordHits.length === 0">No rows stored for this search yet.</p>
             </div>
           </div>
         </template>

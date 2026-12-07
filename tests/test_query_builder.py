@@ -38,8 +38,8 @@ def test_structured_query_quotes_operators_and_groups_handles():
     assert "@graywick_em" in built.query
     assert '"flood stage"' in built.query
     assert "-giveaway" in built.query
-    assert "-filter:nativeretweets" in built.query
-    assert "filter:media" in built.query
+    assert "-is:retweet" in built.query
+    assert "has:media" in built.query
     assert "since:2019-03-01" in built.query
     assert "until:2019-03-21" in built.query
     assert not built.errors
@@ -115,7 +115,7 @@ def test_bad_handle_is_skipped_and_geocode_is_formatted():
         )
     )
     assert any("Skipped" in warning for warning in built.warnings)
-    assert "geocode:41.8781,-87.6298,10mi" in built.query
+    assert "point_radius:[-87.6298 41.8781 10mi]" in built.query
 
 
 def test_partial_geocode_and_reversed_dates():

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import os
 import re
 from pathlib import Path
@@ -13,13 +12,17 @@ ROOT = Path(__file__).resolve().parent.parent
 MAX_CHUNKS = 400
 MAX_RANGE_DAYS = 366 * 12
 MAX_TWEETS_PER_CHUNK = 350
-MAX_SCROLLS_PER_CHUNK = 35
-SCROLL_DELAY_RANGE = (2.1, 3.2)
+MAX_PAGES_PER_CHUNK = 5
+X_PAGE_SIZE = 100
+X_MIN_INTERVAL = 1.05
 MAX_WAYBACK_HANDLES = 12
 MAX_CDX_ROWS = 20
 MAX_HTML_SCANS = 5
 MAX_HTML_BYTES = 800_000
 MAX_CC_INDEXES = 3
+MAX_RECORD_HITS = 12
+MAX_RECORD_BYTES = 1_500_000
+MAX_PDF_TWEETS = 200
 MAX_LLM_TWEETS = 30
 MAX_EXPORT_ROWS = 20_000
 MAX_RESULTS_LIMIT = 80
@@ -44,18 +47,16 @@ def db_path() -> Path:
     return data_dir() / "search_app.db"
 
 
-def session_file(owner_key: str) -> Path:
-    """Playwright storage state. STRATA_X_SESSION is set in systems.env at deploy time."""
-    configured = os.environ.get("STRATA_X_SESSION", "").strip()
-    if configured:
-        path = Path(configured)
-        if not path.is_absolute():
-            return data_dir() / path
-        return path
-    if owner_key.endswith(":user:dev") or owner_key.endswith(":local"):
-        return data_dir() / "x_session.json"
-    digest = hashlib.sha256(owner_key.encode()).hexdigest()[:24]
-    return data_dir() / "data" / "sessions" / f"{digest}.json"
+def x_bearer() -> str:
+    """App-only bearer token from systems.env. A request cannot choose this."""
+    raw = os.environ.get("STRATA_X_BEARER", "").strip()
+    if not raw or any(char.isspace() for char in raw) or len(raw) > 4096:
+        return ""
+    return raw
+
+
+def x_api_configured() -> bool:
+    return bool(x_bearer())
 
 
 def identity_bridge_script() -> Path:

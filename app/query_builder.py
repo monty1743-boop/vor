@@ -19,6 +19,15 @@ from app.settings import MAX_CHUNKS, MAX_QUERY_CHARS, MAX_RANGE_DAYS, valid_hand
 _SIMPLE = re.compile(r"[#@]?[A-Za-z0-9_]{1,40}")
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _SINCE_UNTIL = re.compile(r"\b(?:since|until):\d{4}-\d{2}-\d{2}\b")
+_GEOCODE = re.compile(
+    r"geocode:(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?),(\d+(?:\.\d+)?)(mi|km)\b"
+)
+_WEB_OPERATORS = (
+    (re.compile(r"(?<!\w)filter:nativeretweets\b"), "is:retweet"),
+    (re.compile(r"(?<!\w)filter:replies\b"), "is:reply"),
+    (re.compile(r"(?<!\w)filter:media\b"), "has:media"),
+    (re.compile(r"(?<!\w)filter:links\b"), "has:links"),
+)
 
 _ENGINES = (
     ("Google", "https://www.google.com/search", "q", "www.google.com"),
@@ -146,6 +155,18 @@ def build(config: dict) -> BuiltQuery:
                     )
                 full = _with_dates(stripped, start, end + timedelta(days=1))
 
+    full = to_api_query(full)
+    chunks = [
+        Chunk(
+            index=chunk.index,
+            since=chunk.since,
+            until=chunk.until,
+            label=chunk.label,
+            query=to_api_query(chunk.query),
+        )
+        for chunk in chunks
+    ]
+
     if len(full) > MAX_QUERY_CHARS:
         errors.append("The query is too long for X search. Shorten the keyword list.")
 
@@ -230,13 +251,13 @@ def _structured(config: dict) -> tuple[str, list[str]]:
         parts.append(geo)
 
     if config["exclude_retweets"]:
-        parts.append("-filter:nativeretweets")
+        parts.append("-is:retweet")
     if config["replies_only"]:
-        parts.append("filter:replies")
+        parts.append("is:reply")
     if config["has_media"]:
-        parts.append("filter:media")
+        parts.append("has:media")
     if config["include_links"]:
-        parts.append("filter:links")
+        parts.append("has:links")
     return _collapse(" ".join(parts)), warnings
 
 
@@ -261,7 +282,10 @@ def _geocode(config: dict) -> tuple[str, list[str]]:
     if not 0 < radius <= 25000:
         return "", ["Radius has to be greater than 0 and at most 25000."]
     unit = config["radius_unit"]
-    return f"geocode:{_trim(lat)},{_trim(lon)},{_trim(radius)}{unit}", []
+    miles = radius if unit == "mi" else radius * 0.621371192
+    if miles >= 25:
+        return "", ["X search accepts a radius under 25 miles."]
+    return f"point_radius:[{_trim(lon)} {_trim(lat)} {_trim(radius)}{unit}]", []
 
 
 def _handles(value: str) -> tuple[list[str], list[str]]:
@@ -376,8 +400,21 @@ def _label(since: date, until_exclusive: date) -> str:
     return f"{since.strftime('%d %b %Y')} – {last.strftime('%d %b %Y')}"
 
 
+def to_api_query(query: str) -> str:
+    """Website operators become the ones full-archive search accepts."""
+    text = query or ""
+    for pattern, replacement in _WEB_OPERATORS:
+        text = pattern.sub(replacement, text)
+
+    def _point(match: re.Match[str]) -> str:
+        lat, lon, radius, unit = match.group(1), match.group(2), match.group(3), match.group(4)
+        return f"point_radius:[{lon} {lat} {radius}{unit}]"
+
+    return _collapse(_GEOCODE.sub(_point, text))
+
+
 def _substantive(query: str) -> bool:
-    without_filters = re.sub(r"-?filter:\w+", " ", query)
+    without_filters = re.sub(r"-?(?:filter:\w+|is:\w+|has:\w+)", " ", query)
     return bool(without_filters.strip())
 
 
