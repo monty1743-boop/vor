@@ -73,10 +73,10 @@ class _Response:
 
 
 def test_search_pages_the_archive_and_hides_the_token(tmp_path, monkeypatch):
-    monkeypatch.setenv("STRATA_DB", str(tmp_path / "t.db"))
-    monkeypatch.setenv("STRATA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "t.db"))
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
     token = "b" * 40
-    monkeypatch.setenv("STRATA_X_BEARER", token)
+    monkeypatch.setenv("X_BEARER", token)
     monkeypatch.setattr("app.ingest_x.MIN_INTERVAL", 0)
     db.init_db()
     db.create_job("production:user:dev", "jobapi1", {}, "river", 1, status="running")
@@ -110,9 +110,9 @@ def test_search_pages_the_archive_and_hides_the_token(tmp_path, monkeypatch):
 
 
 def test_redirects_and_rejected_tokens_stop(tmp_path, monkeypatch):
-    monkeypatch.setenv("STRATA_DB", str(tmp_path / "t.db"))
-    monkeypatch.setenv("STRATA_DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("STRATA_X_BEARER", "c" * 40)
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "t.db"))
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("X_BEARER", "c" * 40)
     monkeypatch.setattr("app.ingest_x.MIN_INTERVAL", 0)
     db.init_db()
     db.create_job("production:user:dev", "jobapi2", {}, "river", 1, status="running")
@@ -136,7 +136,7 @@ def test_redirects_and_rejected_tokens_stop(tmp_path, monkeypatch):
         asyncio.run(search_query("river", "production:user:dev", "jobapi2"))
 
     monkeypatch.setattr("app.ingest_x.httpx.AsyncClient", lambda *args, **kwargs: Client(401))
-    with pytest.raises(XAuthError, match="STRATA_X_BEARER"):
+    with pytest.raises(XAuthError, match="X_BEARER"):
         asyncio.run(search_query("river", "production:user:dev", "jobapi2"))
 
     monkeypatch.setattr("app.ingest_x.httpx.AsyncClient", lambda *args, **kwargs: Client(403))

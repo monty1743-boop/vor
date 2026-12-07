@@ -13,7 +13,7 @@ docker compose up --build
 
 Open http://127.0.0.1:8741. The published port is localhost only. The container runs as an unprivileged user with a read-only filesystem. `systems.env` is not committed.
 
-Leave `STRATA_X_BEARER` and `OLLAMA_HOST` empty until you have those credentials. The Graywick sample works with both empty. A real capture starts working after you set `STRATA_X_BEARER` to an app-only bearer token that can call full-archive search, then restart.
+Leave `X_BEARER` and `OLLAMA_HOST` empty until you have those credentials. The Graywick sample works with both empty. A real capture starts working after you set `X_BEARER` to an app-only bearer token that can call full-archive search, then restart.
 
 Captured tweets stay in `./data`.
 
@@ -21,7 +21,7 @@ Captured tweets stay in `./data`.
 
 | Name | When you have it |
 | --- | --- |
-| `STRATA_X_BEARER` | App-only bearer token for X API full-archive search |
+| `X_BEARER` | App-only bearer token for X API full-archive search |
 | `OLLAMA_HOST` | Ollama on this host, usually `http://host.docker.internal:11434` from Docker |
 | `OLLAMA_MODEL` | Model name, default `llama3.2` |
 

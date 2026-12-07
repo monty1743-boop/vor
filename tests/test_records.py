@@ -87,7 +87,7 @@ def test_roster_parser_matches_a_table_row_and_a_comma_name():
 
 
 def test_sweep_drops_a_redirect_off_the_county_host(tmp_path, monkeypatch):
-    monkeypatch.setenv("STRATA_DB", str(tmp_path / "t.db"))
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "t.db"))
     db.init_db()
     db.create_job("production:user:dev", "job-one", {}, "q", 1, status="completed")
     seen = []
@@ -112,7 +112,7 @@ def test_sweep_drops_a_redirect_off_the_county_host(tmp_path, monkeypatch):
 
 
 def test_sweep_stores_a_property_hit_and_a_mclean_case(tmp_path, monkeypatch):
-    monkeypatch.setenv("STRATA_DB", str(tmp_path / "t.db"))
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "t.db"))
     db.init_db()
     db.create_job("production:user:dev", "job-one", {}, "q", 1, status="completed")
 

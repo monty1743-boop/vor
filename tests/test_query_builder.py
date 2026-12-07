@@ -166,12 +166,12 @@ def test_dorks_stay_on_the_search_engines():
 
 
 def test_ollama_host_cannot_leave_loopback(monkeypatch):
-    monkeypatch.delenv("STRATA_IN_DOCKER", raising=False)
+    monkeypatch.setattr("app.settings.in_docker", lambda: False)
     monkeypatch.setenv("OLLAMA_HOST", "http://169.254.169.254/latest")
     assert ollama_host() == "http://127.0.0.1:11434"
     monkeypatch.setenv("OLLAMA_HOST", "http://host.docker.internal:11434")
     assert ollama_host() == "http://127.0.0.1:11434"
-    monkeypatch.setenv("STRATA_IN_DOCKER", "1")
+    monkeypatch.setattr("app.settings.in_docker", lambda: True)
     monkeypatch.setenv("OLLAMA_HOST", "http://host.docker.internal:11434")
     assert ollama_host() == "http://host.docker.internal:11434"
     monkeypatch.setenv("OLLAMA_HOST", "http://169.254.169.254/latest")

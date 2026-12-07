@@ -131,7 +131,7 @@
       <div style="margin-top:0.9rem">
         <button class="btn primary" type="submit" :disabled="submitting || captureBusy()">Run this search</button>
       </div>
-      <p class="hint" x-show="!auth.signed_in">A real search waits for an X API bearer token. Set STRATA_X_BEARER in systems.env. The sample corpus works without one.</p>
+      <p class="hint" x-show="!auth.signed_in">A real search waits for an X API bearer token. Set X_BEARER in systems.env. The sample corpus works without one.</p>
     </form>
 
     <section class="workspace">

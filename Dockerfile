@@ -4,8 +4,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     PIP_NO_CACHE_DIR=1 \
-    STRATA_IN_DOCKER=1 \
-    STRATA_DATA_DIR=/data \
+    DATA_DIR=/data \
     HOME=/home/vor
 
 RUN apt-get update \

@@ -326,7 +326,7 @@ async def create_job(request: Request, payload: dict) -> dict:
     if not session_summary(owner)["signed_in"]:
         raise HTTPException(
             status_code=409,
-            detail="No X API bearer token yet. Set STRATA_X_BEARER in systems.env, or load the sample corpus.",
+            detail="No X API bearer token yet. Set X_BEARER in systems.env, or load the sample corpus.",
         )
     job_id = secrets.token_hex(8)
     db.create_job(owner, job_id, config, built.query, len(built.chunks), status="running")

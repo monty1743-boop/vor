@@ -21,8 +21,7 @@ services:
       - path: systems.env
         required: false
     environment:
-      STRATA_IN_DOCKER: "1"
-      STRATA_DATA_DIR: /data
+      DATA_DIR: /data
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:

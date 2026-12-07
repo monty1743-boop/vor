@@ -3,7 +3,7 @@ from app.demo_data import sample_tweets
 
 
 def _ready(tmp_path, monkeypatch, name="t.db"):
-    monkeypatch.setenv("STRATA_DB", str(tmp_path / name))
+    monkeypatch.setenv("DB_PATH", str(tmp_path / name))
     db.init_db()
 
 

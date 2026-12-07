@@ -36,12 +36,17 @@ _TWEET_ID = re.compile(r"^\d{1,22}$")
 _MODEL = re.compile(r"^[A-Za-z0-9_.:-]{1,80}$")
 
 
+def in_docker() -> bool:
+    """True inside a container. This copy runs in Docker, so no host flag is required."""
+    return Path("/.dockerenv").is_file()
+
+
 def data_dir() -> Path:
-    return Path(os.environ.get("STRATA_DATA_DIR", ROOT))
+    return Path(os.environ.get("DATA_DIR", ROOT))
 
 
 def db_path() -> Path:
-    override = os.environ.get("STRATA_DB")
+    override = os.environ.get("DB_PATH")
     if override:
         return Path(override)
     return data_dir() / "search_app.db"
@@ -49,7 +54,7 @@ def db_path() -> Path:
 
 def x_bearer() -> str:
     """App-only bearer token from systems.env. A request cannot choose this."""
-    raw = os.environ.get("STRATA_X_BEARER", "").strip()
+    raw = os.environ.get("X_BEARER", "").strip()
     if not raw or any(char.isspace() for char in raw) or len(raw) > 4096:
         return ""
     return raw
@@ -90,7 +95,7 @@ def ollama_host() -> str:
     parts = urlsplit(raw)
     host = (parts.hostname or "").lower()
     allowed = {"127.0.0.1", "localhost", "::1"}
-    if os.environ.get("STRATA_IN_DOCKER") == "1":
+    if in_docker():
         allowed.add("host.docker.internal")
     if parts.scheme not in {"http", "https"} or host not in allowed:
         return fallback

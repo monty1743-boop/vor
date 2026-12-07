@@ -29,13 +29,13 @@ Copy `systems.env.example`. Empty values are the starting point.
 
 | Name | Inject later |
 | --- | --- |
-| `STRATA_X_BEARER` | App-only bearer token for `https://api.x.com/2/tweets/search/all` |
+| `X_BEARER` | App-only bearer token for `https://api.x.com/2/tweets/search/all` |
 | `OLLAMA_HOST` | `http://host.docker.internal:11434` when Ollama is on the host |
 | `OLLAMA_MODEL` | Model name |
 
 Add new systems as new names in this file. Do not add a login form for them. Do not commit `systems.env`.
 
-An empty `STRATA_X_BEARER` means capture waits. The token needs a plan that includes full-archive search. Restart after you set it.
+An empty `X_BEARER` means capture waits. The token needs a plan that includes full-archive search. Restart after you set it.
 
 ## Where state lives
 

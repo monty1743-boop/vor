@@ -65,10 +65,10 @@ def test_sample_corpus_filters_export_and_dorks(client):
 
 
 def test_x_bearer_comes_from_the_env_and_stays_off_the_response(tmp_path, monkeypatch):
-    monkeypatch.setenv("STRATA_DB", str(tmp_path / "s.db"))
-    monkeypatch.setenv("STRATA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "s.db"))
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
     token = "x" * 48
-    monkeypatch.setenv("STRATA_X_BEARER", token)
+    monkeypatch.setenv("X_BEARER", token)
     from fastapi.testclient import TestClient
     from app.main import app
 

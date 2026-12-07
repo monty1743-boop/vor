@@ -1,7 +1,7 @@
 """Chunked full-archive capture through the X API.
 
 Each date window is one search against https://api.x.com/2/tweets/search/all.
-The bearer token comes from STRATA_X_BEARER. Requests are not followed off
+The bearer token comes from X_BEARER. Requests are not followed off
 that host. If the token is rejected, the job stops.
 """
 
@@ -185,7 +185,7 @@ async def _execute_job(job_id: str, owner_key: str, collector) -> None:
                     owner_key,
                     job_id,
                     status="error",
-                    error="No X API bearer token yet. Set STRATA_X_BEARER in systems.env.",
+                    error="No X API bearer token yet. Set X_BEARER in systems.env.",
                 )
                 return
         failures: list[str] = []
@@ -260,7 +260,7 @@ async def checkpoint(owner_key: str, job_id: str) -> str:
 async def search_query(query: str, owner_key: str, job_id: str) -> list[dict]:
     token = x_bearer()
     if not token:
-        raise XAuthError("No X API bearer token yet. Set STRATA_X_BEARER in systems.env.")
+        raise XAuthError("No X API bearer token yet. Set X_BEARER in systems.env.")
     prepared = to_api_query(query)
     if not prepared:
         return []
@@ -305,7 +305,7 @@ async def _get_json(client: httpx.AsyncClient, params: dict, token: str) -> dict
         if 300 <= response.status_code < 400:
             raise RuntimeError("The X API redirected, so the request was stopped.")
         if response.status_code == 401:
-            raise XAuthError("The X API rejected the bearer token. Check STRATA_X_BEARER in systems.env.")
+            raise XAuthError("The X API rejected the bearer token. Check X_BEARER in systems.env.")
         if response.status_code == 403:
             raise XPlanError("This X API access cannot run full-archive search.")
         if response.status_code != 200:

@@ -71,7 +71,7 @@ def test_common_crawl_indexes_stay_on_the_official_host():
 
 
 def test_wayback_sweep_drops_foreign_originals(tmp_path, monkeypatch):
-    monkeypatch.setenv("STRATA_DB", str(tmp_path / "t.db"))
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "t.db"))
     db.init_db()
     db.create_job("production:user:dev", "job-one", {"date_start": "2019-03-01", "date_end": "2019-03-31"}, "q", 1, status="completed")
     calls = []
@@ -113,7 +113,7 @@ def test_wayback_sweep_drops_foreign_originals(tmp_path, monkeypatch):
 
 
 def test_redirect_off_archive_is_not_followed(tmp_path, monkeypatch):
-    monkeypatch.setenv("STRATA_DB", str(tmp_path / "t.db"))
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "t.db"))
     db.init_db()
     db.create_job("production:user:dev", "job-one", {}, "q", 1, status="completed")
     seen = []
@@ -142,8 +142,8 @@ def test_redirect_off_archive_is_not_followed(tmp_path, monkeypatch):
 
 
 def test_chunked_job_pauses_and_stops(tmp_path, monkeypatch):
-    monkeypatch.setenv("STRATA_DB", str(tmp_path / "t.db"))
-    monkeypatch.setenv("STRATA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "t.db"))
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
     db.init_db()
     config = parse_config(
         {
@@ -184,7 +184,7 @@ def test_chunked_job_pauses_and_stops(tmp_path, monkeypatch):
 
 
 def test_stop_ends_the_remaining_windows(tmp_path, monkeypatch):
-    monkeypatch.setenv("STRATA_DB", str(tmp_path / "t.db"))
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "t.db"))
     db.init_db()
     config = parse_config(
         {

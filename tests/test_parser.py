@@ -75,5 +75,5 @@ def test_backoff_and_scrub(monkeypatch):
     assert "auth_token=***" in scrub("failed auth_token=secret&ct0=other")
     assert "secret" not in scrub("failed auth_token=secret")
     token = "b" * 40
-    monkeypatch.setenv("STRATA_X_BEARER", token)
+    monkeypatch.setenv("X_BEARER", token)
     assert token not in scrub(f"failed {token}")
