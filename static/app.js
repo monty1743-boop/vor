@@ -27,7 +27,6 @@ const SAFE_HOSTS = new Set([
   "www.idoc.state.il.us",
   "idoc.illinois.gov",
   "sheriff.tazewell-il.gov",
-  "sheriff.tazewell-il.gov",
   "portal-ilpeoria.tylertech.cloud",
   "portal-iltazewell.tylertech.cloud",
   "www.woodford-county.org",
@@ -35,6 +34,16 @@ const SAFE_HOSTS = new Set([
   "sor.isp.illinois.gov",
   "online-dfpr.micropact.com",
   "www.mcleancountyil.gov",
+  "www.instagram.com",
+  "www.facebook.com",
+  "www.linkedin.com",
+  "www.tiktok.com",
+  "www.youtube.com",
+  "www.nursys.com",
+  "www.cem.va.gov",
+  "www.gravelocator.cem.va.gov",
+  "beta.ptb.illinois.gov",
+  "www.ptb.illinois.gov",
 ]);
 
 function defaultForm() {

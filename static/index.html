@@ -63,7 +63,7 @@
         </label>
       </div>
       <p class="hint">These dates pick the prison population file and which jail bookings to keep. Archives use them too.</p>
-      <p class="hint">A last name pulls that prison file and the Tazewell jail roster. Property, courts, and the other offices stay links you open yourself.</p>
+      <p class="hint">A last name pulls the prison file, the Tazewell roster, the public officer list, the veterans gravesite index, and YouTube. Instagram, Facebook, LinkedIn, and TikTok are scanned only when their token is in systems.env. If a token is empty, that site is skipped and the rest still run.</p>
 
       <p class="section-label">Public archives</p>
       <div class="checks">
@@ -203,7 +203,7 @@
               <p class="hint">Public material gathered for this run. Open a tab for the full set. The PDF is the packet.</p>
               <p class="hint"><a :href="pdfHref()">Download the PDF</a></p>
               <p class="count" x-text="recordHits.length + ' record rows · ' + hits.length + ' archive pages · ' + (job.tweets_captured || 0) + ' posts'"></p>
-              <template x-for="(hit, index) in recordHits.slice(0, 6)" :key="'rev-r' + index">
+              <template x-for="(hit, index) in recordHits.slice(0, 12)" :key="'rev-r' + index">
                 <article class="hit">
                   <div class="hit-top"><strong x-text="hit.office"></strong><span class="when" x-text="hit.kind === 'hit' ? 'from the file' : 'open this search'"></span></div>
                   <p x-text="hit.title"></p>

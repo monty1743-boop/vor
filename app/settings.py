@@ -65,6 +65,14 @@ def x_api_configured() -> bool:
     return bool(x_bearer())
 
 
+def optional_secret(name: str) -> str:
+    """A token or session from systems.env. Empty means that source is skipped."""
+    raw = os.environ.get(name, "").strip()
+    if not raw or any(char.isspace() for char in raw) or len(raw) > 4096:
+        return ""
+    return raw
+
+
 def identity_bridge_script() -> Path:
     return ROOT / "cursor" / "identity_bridge.mjs"
 

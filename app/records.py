@@ -17,7 +17,7 @@ from urllib.parse import urlencode, urljoin, urlsplit, urlunsplit
 import httpx
 
 from app import db
-from app.settings import MAX_RECORD_BYTES, MAX_RECORD_HITS
+from app.settings import MAX_RECORD_BYTES, MAX_RECORD_HITS, optional_secret
 
 logger = logging.getLogger("vor.records")
 
@@ -395,6 +395,154 @@ def parse_booking_rows(
     return rows
 
 
+def _person(query: RecordQuery) -> str:
+    if query.first:
+        return f"{query.first} {query.last}"
+    return query.last
+
+
+def _query_link(office: str, detail: str, base: str, param: str, value: str) -> dict:
+    url = f"{base}?{urlencode({param: value})}"
+    return {"office": office, "kind": "link", "title": office, "detail": detail, "url": url}
+
+
+_GATED = (
+    ("Instagram", "INSTAGRAM_ACCESS_TOKEN", "https://www.instagram.com", "https://www.instagram.com/explore/search/keyword/", "q"),
+    ("Facebook", "FACEBOOK_ACCESS_TOKEN", "https://www.facebook.com", "https://www.facebook.com/search/people/", "q"),
+    ("LinkedIn", "LINKEDIN_ACCESS_TOKEN", "https://www.linkedin.com", "https://www.linkedin.com/search/results/people/", "keywords"),
+    ("TikTok", "TIKTOK_ACCESS_TOKEN", "https://www.tiktok.com", "https://www.tiktok.com/search/user", "q"),
+)
+_OFFICER = "https://beta.ptb.illinois.gov/PTBID-Lookup/home/publicportal"
+_GRAVE = "https://www.gravelocator.cem.va.gov/ngl/result"
+_YOUTUBE = "https://www.youtube.com/results"
+
+
+def _gated_detail(env_name: str, person: str) -> str:
+    if optional_secret(env_name):
+        return f"A credential is set for {person}. Rows are stored when the site answers without a human check."
+    return f"Not scanned. Add {env_name} to systems.env. The rest of the search still runs."
+
+
+def public_directory_links(query: RecordQuery) -> list[dict]:
+    """Pages a person can open. Login-gated sites are scanned only when a credential is set."""
+    person = _person(query)
+    links = []
+    for office, env_name, _host, base, param in _GATED:
+        links.append(_query_link(office, _gated_detail(env_name, person), base, param, person))
+    links.append(
+        _query_link(
+            "YouTube",
+            f"Public videos for {person}.",
+            _YOUTUBE,
+            "search_query",
+            person,
+        )
+    )
+    official = (
+        (
+            "Illinois nurse and professional licenses",
+            "IDFPR license lookup for registered nurses and other Illinois professions. Open it and prove you are human.",
+            "https://online-dfpr.micropact.com/lookup/licenselookup.aspx",
+        ),
+        (
+            "National nurse license check",
+            "Nursys QuickConfirm. Open it and search the nurse there.",
+            "https://www.nursys.com/LQC/LQCSearch.aspx",
+        ),
+    )
+    links.extend(
+        {"office": name, "kind": "link", "title": name, "detail": detail, "url": url}
+        for name, detail, url in official
+    )
+    return links
+
+
+
+def parse_officer_rows(html: str, query: RecordQuery) -> list[dict]:
+    rows: list[dict] = []
+    for block in re.findall(r"<tr\b[^>]*>(.*?)</tr>", html or "", re.I | re.S):
+        cells = [_plain(cell) for cell in re.findall(r"<td\b[^>]*>(.*?)</td>", block, re.I | re.S)]
+        if len(cells) < 5 or not cells[1].isdigit():
+            continue
+        title = " ".join(part for part in (cells[2], cells[3], cells[4]) if part)
+        if query.last and not _name_in(f"{cells[4]}, {cells[2]}", query):
+            continue
+        rows.append(
+            {
+                "title": title,
+                "detail": f"PTB {cells[1]}",
+                "url": f"https://beta.ptb.illinois.gov/PTBID-Lookup/home/details?ptbId={cells[1]}",
+            }
+        )
+        if len(rows) >= MAX_RECORD_HITS:
+            break
+    return rows
+
+
+def parse_grave_rows(html: str, query: RecordQuery) -> list[dict]:
+    if "No Results were found" in (html or ""):
+        return []
+    names = re.findall(
+        r"Name:\s*</div>\s*</th>\s*<td[^>]*>\s*<div[^>]*>\s*([^<]+)",
+        html or "",
+        re.I,
+    )
+    deaths = re.findall(
+        r"Date of Death:\s*</div>\s*</th>\s*<td[^>]*>\s*<div[^>]*>\s*([^<]+)",
+        html or "",
+        re.I,
+    )
+    rows: list[dict] = []
+    for index, name in enumerate(names):
+        title = " ".join(name.split())
+        if query.last and not _name_in(title, query):
+            continue
+        died = " ".join(deaths[index].split()) if index < len(deaths) else ""
+        rows.append({"title": title, "detail": f"Died {died}".strip(), "url": "https://www.gravelocator.cem.va.gov/ngl/"})
+        if len(rows) >= MAX_RECORD_HITS:
+            break
+    return rows
+
+
+def parse_youtube_rows(html: str) -> list[dict]:
+    rows: list[dict] = []
+    seen: set[str] = set()
+    pattern = re.compile(
+        r'"videoId":"([\w-]{11})"(?:(?!"videoRenderer").){0,900}"title":\{"runs":\[\{"text":"((?:\\.|[^"\\]){1,160})"',
+    )
+    for video_id, title in pattern.findall(html or ""):
+        if video_id in seen:
+            continue
+        seen.add(video_id)
+        clean = title.replace("\\u0026", "&").replace("\\/", "/")
+        rows.append(
+            {
+                "title": clean,
+                "detail": "Public video",
+                "url": f"https://www.youtube.com/watch?v={video_id}",
+            }
+        )
+        if len(rows) >= MAX_RECORD_HITS:
+            break
+    return rows
+
+
+def _human_wall(html: str, final_url: str = "") -> bool:
+    low = (html or "").lower()
+    final = (final_url or "").lower()
+    if any(part in final for part in ("/accounts/login", "/login", "/uas/login", "/checkpoint")):
+        return True
+    if "recaptcha_v3_sitekey" in low and "videorenderer" in low:
+        low = low.replace("recaptcha_v3_sitekey", "")
+    return any(mark in low for mark in ("g-recaptcha", "hcaptcha", "cf-challenge", "verify you are human", "data-sitekey"))
+
+
+def _auth_headers(secret: str) -> dict[str, str]:
+    if "=" in secret:
+        return {"Cookie": secret}
+    return {"Authorization": f"Bearer {secret}"}
+
+
 def manual_links(query: RecordQuery) -> list[dict]:
     who = query.label()
     note = f"Search {who}. Open the page and prove you are human."
@@ -408,6 +556,7 @@ def manual_links(query: RecordQuery) -> list[dict]:
         }
         for name, origin in PROPERTY_ORIGINS
     ]
+    links.extend(public_directory_links(query))
     links.extend(
         {
             "office": name,
@@ -445,7 +594,7 @@ def manual_links(query: RecordQuery) -> list[dict]:
             "url": url,
         }
         for name, url, reason in NOT_QUERIED
-        if name != "Woodford County jail"
+        if name not in {"Woodford County jail", "Illinois professional licenses"}
     )
     return links
 
@@ -460,6 +609,90 @@ def _window(date_start: str, date_end: str) -> tuple[date | None, date | None]:
             return None
 
     return one(date_start), one(date_end)
+
+
+
+async def _scan_open_sources(client, owner_key: str, job_id: str, query: RecordQuery) -> int:
+    found = 0
+    person = _person(query)
+    officer_url = f"{_OFFICER}?{urlencode({'LastName': query.last, 'FirstName': query.first})}"
+    officer = await _exchange(client, "GET", officer_url, {"beta.ptb.illinois.gov"})
+    officer_rows = parse_officer_rows(officer.text, query) if officer is not None and officer.status_code == 200 else []
+    if officer_rows:
+        for row in officer_rows:
+            db.insert_record_hit(owner_key, job_id, {"office": "Illinois police officer certification", "kind": "hit", **row})
+            found += 1
+    else:
+        _note(owner_key, job_id, "Illinois police officer certification", _OFFICER, f"No public officer row for {person}.")
+
+    grave = await _exchange(
+        client,
+        "POST",
+        _GRAVE,
+        {"www.gravelocator.cem.va.gov"},
+        data={"nglOrUrn": "1", "lastName": query.last, "firstName": query.first, "middleName": "", "p_birthYY": "", "p_deathYY": "", "cemno": ""},
+        headers={"Content-Type": "application/x-www-form-urlencoded", "Referer": "https://www.gravelocator.cem.va.gov/ngl/"},
+    )
+    grave_rows = parse_grave_rows(grave.text, query) if grave is not None and grave.status_code == 200 else []
+    if grave_rows:
+        for row in grave_rows:
+            db.insert_record_hit(owner_key, job_id, {"office": "Veterans gravesite locator", "kind": "hit", **row})
+            found += 1
+    elif grave is not None and "No Results were found" in grave.text:
+        _note(owner_key, job_id, "Veterans gravesite locator", "https://www.gravelocator.cem.va.gov/ngl/", f"No burial record for {person}.")
+    else:
+        _note(owner_key, job_id, "Veterans gravesite locator", "https://www.gravelocator.cem.va.gov/ngl/", "The gravesite index did not answer.")
+
+    watch_url = f"{_YOUTUBE}?{urlencode({'search_query': person})}"
+    watch = await _exchange(client, "GET", watch_url, {"www.youtube.com"}, max_bytes=3_000_000)
+    if watch is None or watch.status_code != 200:
+        _note(owner_key, job_id, "YouTube", watch_url, "YouTube did not answer.")
+    elif "unusual traffic" in watch.text.lower():
+        _note(owner_key, job_id, "YouTube", watch_url, "YouTube asked for a human check, so it was not scanned.")
+    else:
+        videos = parse_youtube_rows(watch.text)
+        if videos:
+            for row in videos:
+                db.insert_record_hit(owner_key, job_id, {"office": "YouTube", "kind": "hit", **row})
+                found += 1
+        else:
+            _note(owner_key, job_id, "YouTube", watch_url, f"No public video title for {person}.")
+
+    for office, env_name, host, base, param in _GATED:
+        page = f"{base}?{urlencode({param: person})}"
+        secret = optional_secret(env_name)
+        if not secret:
+            continue
+        opened = await _exchange(
+            client,
+            "GET",
+            page,
+            {host.removeprefix("https://")},
+            headers=_auth_headers(secret),
+        )
+        if opened is None or opened.status_code != 200:
+            _note(owner_key, job_id, office, page, f"{env_name} is set, but the site did not answer. The rest of the search continued.")
+            continue
+        final = str(opened.url)
+        if _human_wall(opened.text, final):
+            _note(owner_key, job_id, office, page, "The site still asked for a human check, so it was not scanned.")
+            continue
+        if person.lower() not in _plain(opened.text).lower():
+            _note(owner_key, job_id, office, page, f"Signed in, and no public row named {person} was in the page.")
+            continue
+        db.insert_record_hit(
+            owner_key,
+            job_id,
+            {
+                "office": office,
+                "kind": "hit",
+                "title": person,
+                "detail": f"Public page returned for {person}.",
+                "url": page,
+            },
+        )
+        found += 1
+    return found
 
 
 async def sweep_records(
@@ -547,6 +780,7 @@ async def sweep_records(
                 _TAZEWELL_ROSTER,
                 "No booking in the published roster matched the name and dates.",
             )
+        found += await _scan_open_sources(client, owner_key, job_id, query)
         if pause:
             import asyncio
 
@@ -555,7 +789,7 @@ async def sweep_records(
             run_id,
             status="completed",
             done=len(links) + 2,
-            message=f"{found} rows from the prison file and jail roster. Other offices are links.",
+            message=f"{found} rows from public files. Login-gated sites are named when they were skipped.",
         )
     except Exception:
         logger.exception("record sweep failed")

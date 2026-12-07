@@ -10,13 +10,17 @@ from app.records import (
     choose_snapshots,
     parse_booking_rows,
     parse_court_rows,
+    parse_grave_rows,
     parse_idoc_rows,
+    parse_officer_rows,
+    parse_youtube_rows,
     parse_population_xls,
     parse_property_rows,
     parse_query,
     parse_roster_rows,
     parse_warrant_rows,
     planned_offices,
+    public_directory_links,
     population_snapshots,
     sweep_records,
     vetted_record_url,
@@ -162,6 +166,14 @@ def test_sweep_links_the_captcha_offices_and_reads_the_exports(tmp_path, monkeyp
         if request.url.host == "sheriff.tazewell-il.gov":
             html = "<table><tr><td>09-15-2020</td><td></td><td>1</td><td>RIVER</td><td>ADA</td><td></td><td></td><td></td><td></td><td>THEFT</td></tr></table>"
             return httpx.Response(200, text=html)
+        if request.url.host == "beta.ptb.illinois.gov":
+            html = "<table><tr><td>Details</td><td>65090801</td><td>Ada</td><td></td><td>River</td></tr></table>"
+            return httpx.Response(200, text=html)
+        if request.url.host == "www.gravelocator.cem.va.gov":
+            return httpx.Response(200, text="<b>No Results were found for your search.</b>")
+        if request.url.host == "www.youtube.com":
+            body = '"videoRenderer":{"videoId":"abcdefghijk","title":{"runs":[{"text":"Ada River talk"}]}}'
+            return httpx.Response(200, text=body)
         raise AssertionError(request.url)
 
     client = httpx.AsyncClient(transport=httpx.MockTransport(handler), follow_redirects=False)
@@ -185,3 +197,41 @@ def test_sweep_links_the_captcha_offices_and_reads_the_exports(tmp_path, monkeyp
     assert any(hit["office"] == "Tazewell County custody" and "09-15-2020" in hit["detail"] for hit in status["hits"])
     assert "propertytax.peoriacounty.gov" not in seen
     assert "publicaccess.mcleancountyil.gov" not in seen
+
+
+def test_public_directories_are_links_for_the_person():
+    links = public_directory_links(RecordQuery("River", "Ada"))
+    offices = {item["office"] for item in links}
+    assert {
+        "Instagram",
+        "Facebook",
+        "LinkedIn",
+        "TikTok",
+        "YouTube",
+        "Illinois nurse and professional licenses",
+        "National nurse license check",
+    } <= offices
+    instagram = next(item for item in links if item["office"] == "Instagram")
+    assert instagram["url"].startswith("https://www.instagram.com/")
+    assert "Ada+River" in instagram["url"] or "Ada%20River" in instagram["url"]
+    assert all(item["kind"] == "link" for item in links)
+    assert all(item["url"].startswith("https://") for item in links)
+    assert "INSTAGRAM_ACCESS_TOKEN" in instagram["detail"]
+
+
+def test_officer_grave_and_youtube_parsers():
+    officers = parse_officer_rows(
+        "<table><tr><td>Details</td><td>65090801</td><td>Ada</td><td>Q</td><td>River</td></tr></table>",
+        RecordQuery("River", "Ada"),
+    )
+    assert officers[0]["detail"] == "PTB 65090801"
+    assert parse_grave_rows("<b>No Results were found for your search.</b>", RecordQuery("River")) == []
+    grave = (
+        'Name:</div></th><td class="x"><div class="p-2">RIVER, ADA</div></td>'
+        'Date of Death:</div></th><td class="x"><div class="p-2">02/09/1934</div></td>'
+    )
+    assert parse_grave_rows(grave, RecordQuery("River", "Ada"))[0]["title"] == "RIVER, ADA"
+    videos = parse_youtube_rows(
+        '"videoRenderer":{"videoId":"abcdefghijk","title":{"runs":[{"text":"Ada River talk"}]}}'
+    )
+    assert videos[0]["url"].endswith("abcdefghijk")
