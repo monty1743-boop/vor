@@ -8,6 +8,7 @@ Redirects that leave an allowed host are dropped.
 from __future__ import annotations
 
 import json
+import os
 import logging
 import re
 from dataclasses import dataclass
@@ -612,6 +613,82 @@ def _window(date_start: str, date_end: str) -> tuple[date | None, date | None]:
 
 
 
+
+_CHAT = (
+    ("Telegram", "TELEGRAM_BOT_TOKEN", "https://t.me/", "Telegram has no public name index. A bot token can open one known @username, not every chat."),
+    ("Discord", "DISCORD_BOT_TOKEN", "https://discord.com/", "Discord has no public directory. A bot token searches only a server in DISCORD_GUILD_ID."),
+    ("Slack", "SLACK_BOT_TOKEN", "https://slack.com/", "Slack has no public directory. A bot token searches only that workspace."),
+    ("Signal", "", "https://signal.org/", "Signal has no public name search, so it is not scanned."),
+    ("WhatsApp", "", "https://www.whatsapp.com/", "WhatsApp has no public name search, so it is not scanned."),
+)
+
+
+def parse_discord_members(payload: object, query: RecordQuery) -> list[dict]:
+    if not isinstance(payload, list):
+        return []
+    rows: list[dict] = []
+    for item in payload:
+        if not isinstance(item, dict):
+            continue
+        user = item.get("user") if isinstance(item.get("user"), dict) else {}
+        name = str(user.get("global_name") or item.get("nick") or user.get("username") or "").strip()
+        handle = str(user.get("username") or "")
+        if query.last and not (_name_in(name, query) or query.last.lower() in handle.lower()):
+            continue
+        user_id = str(user.get("id") or "")
+        rows.append(
+            {
+                "title": name or handle,
+                "detail": f"@{handle}" if handle else "Discord member",
+                "url": f"https://discord.com/users/{user_id}" if user_id else "https://discord.com/",
+            }
+        )
+        if len(rows) >= MAX_RECORD_HITS:
+            break
+    return rows
+
+
+def parse_telegram_chat(payload: object) -> dict | None:
+    if not isinstance(payload, dict) or payload.get("ok") is not True:
+        return None
+    result = payload.get("result") if isinstance(payload.get("result"), dict) else {}
+    username = str(result.get("username") or "").strip()
+    title = str(result.get("title") or "").strip()
+    if not title:
+        title = " ".join(part for part in (result.get("first_name"), result.get("last_name")) if part).strip()
+    if not title and not username:
+        return None
+    return {
+        "title": title or username,
+        "detail": f"@{username}" if username else str(result.get("type") or "Telegram"),
+        "url": f"https://t.me/{username}" if username else "https://t.me/",
+    }
+
+
+def parse_slack_users(payload: object, query: RecordQuery) -> list[dict]:
+    if not isinstance(payload, dict) or payload.get("ok") is not True:
+        return []
+    rows: list[dict] = []
+    members = payload.get("members") if isinstance(payload.get("members"), list) else []
+    for member in members:
+        if not isinstance(member, dict) or member.get("deleted") or member.get("is_bot"):
+            continue
+        profile = member.get("profile") if isinstance(member.get("profile"), dict) else {}
+        name = str(profile.get("real_name") or member.get("name") or "").strip()
+        if query.last and not _name_in(name, query):
+            continue
+        rows.append(
+            {
+                "title": name,
+                "detail": str(profile.get("display_name") or member.get("name") or ""),
+                "url": "https://slack.com/",
+            }
+        )
+        if len(rows) >= MAX_RECORD_HITS:
+            break
+    return rows
+
+
 async def _scan_open_sources(client, owner_key: str, job_id: str, query: RecordQuery) -> int:
     found = 0
     person = _person(query)
@@ -692,6 +769,90 @@ async def _scan_open_sources(client, owner_key: str, job_id: str, query: RecordQ
             },
         )
         found += 1
+    found += await _scan_chats(client, owner_key, job_id, query)
+    return found
+
+
+
+async def _scan_chats(client, owner_key: str, job_id: str, query: RecordQuery) -> int:
+    found = 0
+    person = _person(query)
+    for office, env_name, url, reason in _CHAT:
+        if not env_name:
+            _note(owner_key, job_id, office, url, reason)
+            continue
+        if not optional_secret(env_name):
+            _note(owner_key, job_id, office, url, f"Not scanned. Add {env_name} to systems.env. {reason}")
+    telegram = optional_secret("TELEGRAM_BOT_TOKEN")
+    if telegram:
+        handle = query.last if not query.first and re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{3,30}", query.last) else ""
+        if not handle:
+            _note(owner_key, job_id, "Telegram", "https://t.me/", "The bot token is set. Telegram cannot search every chat by a real name. Leave the first name empty and put a public @username in the last name.")
+        else:
+            opened = await _exchange(
+                client,
+                "GET",
+                f"https://api.telegram.org/bot{telegram}/getChat?{urlencode({'chat_id': '@' + handle})}",
+                {"api.telegram.org"},
+            )
+            parsed = None
+            if opened is not None and opened.status_code == 200:
+                try:
+                    parsed = parse_telegram_chat(opened.json())
+                except Exception:
+                    parsed = None
+            if parsed:
+                db.insert_record_hit(owner_key, job_id, {"office": "Telegram", "kind": "hit", **parsed})
+                found += 1
+            else:
+                _note(owner_key, job_id, "Telegram", f"https://t.me/{handle}", "The bot token is set, and that @username did not open.")
+    discord = optional_secret("DISCORD_BOT_TOKEN")
+    guild = os.environ.get("DISCORD_GUILD_ID", "").strip()
+    if discord and not guild.isdigit():
+        _note(owner_key, job_id, "Discord", "https://discord.com/", "DISCORD_BOT_TOKEN is set. Add the numeric DISCORD_GUILD_ID of a server the bot is in.")
+    elif discord:
+        opened = await _exchange(
+            client,
+            "GET",
+            f"https://discord.com/api/v10/guilds/{guild}/members/search?{urlencode({'query': query.last, 'limit': '10'})}",
+            {"discord.com"},
+            headers={"Authorization": discord if discord.startswith("Bot ") else f"Bot {discord}"},
+        )
+        if opened is None or opened.status_code != 200:
+            _note(owner_key, job_id, "Discord", "https://discord.com/", "The Discord token was rejected or that server did not answer.")
+        else:
+            try:
+                rows = parse_discord_members(opened.json(), query)
+            except Exception:
+                rows = []
+            if rows:
+                for row in rows:
+                    db.insert_record_hit(owner_key, job_id, {"office": "Discord", "kind": "hit", **row})
+                    found += 1
+            else:
+                _note(owner_key, job_id, "Discord", "https://discord.com/", f"No member named {person} in that server.")
+    slack = optional_secret("SLACK_BOT_TOKEN")
+    if slack:
+        opened = await _exchange(
+            client,
+            "GET",
+            "https://slack.com/api/users.list?limit=200",
+            {"slack.com"},
+            headers=_auth_headers(slack),
+        )
+        if opened is None or opened.status_code != 200:
+            _note(owner_key, job_id, "Slack", "https://slack.com/", "The Slack token was rejected.")
+        else:
+            try:
+                rows = parse_slack_users(opened.json(), query)
+            except Exception:
+                rows = []
+            if rows:
+                for row in rows:
+                    db.insert_record_hit(owner_key, job_id, {"office": "Slack", "kind": "hit", **row})
+                    found += 1
+            else:
+                _note(owner_key, job_id, "Slack", "https://slack.com/", f"No workspace member named {person}.")
     return found
 
 

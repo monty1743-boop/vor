@@ -10,7 +10,10 @@ from app.records import (
     choose_snapshots,
     parse_booking_rows,
     parse_court_rows,
+    parse_discord_members,
     parse_grave_rows,
+    parse_slack_users,
+    parse_telegram_chat,
     parse_idoc_rows,
     parse_officer_rows,
     parse_youtube_rows,
@@ -235,3 +238,18 @@ def test_officer_grave_and_youtube_parsers():
         '"videoRenderer":{"videoId":"abcdefghijk","title":{"runs":[{"text":"Ada River talk"}]}}'
     )
     assert videos[0]["url"].endswith("abcdefghijk")
+
+
+def test_chat_parsers_keep_a_matching_name():
+    discord_rows = parse_discord_members(
+        [{"user": {"id": "9", "username": "ada", "global_name": "Ada River"}, "nick": ""}],
+        RecordQuery("River", "Ada"),
+    )
+    assert discord_rows[0]["url"] == "https://discord.com/users/9"
+    assert parse_telegram_chat({"ok": True, "result": {"username": "ada", "first_name": "Ada", "last_name": "River"}})["url"] == "https://t.me/ada"
+    assert parse_telegram_chat({"ok": False}) is None
+    slack_rows = parse_slack_users(
+        {"ok": True, "members": [{"name": "ada", "profile": {"real_name": "Ada River", "display_name": "ada"}}]},
+        RecordQuery("River", "Ada"),
+    )
+    assert slack_rows[0]["title"] == "Ada River"
